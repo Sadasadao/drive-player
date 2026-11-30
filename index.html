@@ -38,7 +38,15 @@
   nav.tabs button { padding: 7px 14px; border-radius: 999px; color: var(--sub); white-space: nowrap; }
   nav.tabs button.on { background: var(--panel2); color: var(--text); font-weight: 600; }
 
-  main { flex: 1; overflow-y: auto; padding: 8px 6px 12px; -webkit-overflow-scrolling: touch; }
+  main { flex: 1; overflow-y: auto; padding: 8px 6px 12px; -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain; }
+  /* 引っ張って更新 */
+  .ptr { height: 0; overflow: hidden; display: flex; align-items: flex-end; justify-content: center; color: var(--sub); font-size: 13px; flex: none; }
+  .ptr.anim { transition: height .2s; }
+  .ptr span { padding-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+  .ptr .spin { width: 16px; height: 16px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; display: none; animation: spin .8s linear infinite; }
+  .ptr.busy .spin { display: inline-block; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .iconbtn.spinning svg { animation: spin .8s linear infinite; }
   .toolbar { display: flex; gap: 8px; align-items: center; padding: 6px 8px 10px; flex-wrap: wrap; }
   .toolbar h2 { font-size: 18px; margin: 0 auto 0 0; display: flex; align-items: center; gap: 8px; min-width: 0; }
   .toolbar h2 span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -162,6 +170,9 @@
   <header>
     <div class="logo"><i></i>Drive Player</div>
     <input id="search" class="search" type="search" placeholder="曲名・フォルダで検索" autocomplete="off">
+    <button class="iconbtn" id="btnRefresh" title="最新の状態に更新（プレイリスト・新しい曲）">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
+    </button>
     <button class="iconbtn" id="btnSettings" title="設定">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
     </button>
@@ -173,6 +184,7 @@
     <button data-view="queue">再生キュー</button>
   </nav>
   <div class="banner" id="authBanner"><span>ログインの有効期限（約1時間）が切れました</span><button id="btnReauth">再接続</button></div>
+  <div class="ptr" id="ptr"><span><i class="spin"></i><b id="ptrText" style="font-weight:500">↓ 引っ張って更新</b></span></div>
   <main id="main"></main>
 
   <div class="videobox" id="videobox"><video id="vid" playsinline preload="metadata"></video>
@@ -289,7 +301,7 @@ const S = {
   token: null, tokenExp: 0,
   library: LS.get('library', []),          // {id,name,mimeType,size,folderId,folderName,thumb,kind}
   playlists: LS.get('playlists', []),      // {id,name,items:[fileId]}
-  plUpdated: LS.get('plUpdated', 0),
+  plDeleted: LS.get('plDeleted', []),
   plFileId: LS.get('plFileId', null),
   queue: [], original: [], qIndex: -1,
   shuffle: LS.get('shuffle', false),
@@ -555,14 +567,15 @@ async function listAll(q, fields) {
   return out;
 }
 
-async function scanLibrary() {
-  if (S.scanning) return;
-  S.scanning = true; render();
+async function scanLibrary({ quiet = false } = {}) {
+  if (S.scanning || S.quietScanning) return;
+  if (quiet) S.quietScanning = true; else { S.scanning = true; render(); }
   try {
     const q = "trashed=false and (mimeType contains 'audio/' or mimeType='video/mp4' or mimeType='video/x-m4v')";
     const files = await listAll(q, 'id,name,mimeType,size,parents,thumbnailLink,hasThumbnail');
     const folders = await listAll("trashed=false and mimeType='application/vnd.google-apps.folder'", 'id,name');
     const fname = new Map(folders.map((f) => [f.id, f.name]));
+    const before = S.library.length;
     S.library = files
       .filter((f) => Number(f.size) > 0)
       .map((f) => ({
@@ -575,59 +588,107 @@ async function scanLibrary() {
       .sort((a, b) => a.folderName.localeCompare(b.folderName, 'ja') || a.name.localeCompare(b.name, 'ja', { numeric: true }));
     reindex();
     LS.set('library', S.library);
-    toast(`${S.library.length} 件の曲・動画を読み込みました`);
+    if (!quiet) toast(`${S.library.length} 件の曲・動画を読み込みました`);
+    return S.library.length - before;
   } catch (err) {
     if (err.message !== 'auth') toast('読み込みに失敗しました: ' + err.message, 4000);
   } finally {
-    S.scanning = false; render();
+    if (quiet) { S.quietScanning = false; render(false); } else { S.scanning = false; render(); }
   }
 }
 
 /* =========================================================
    プレイリスト（端末内 ＋ Driveのアプリ専用領域に同期）
+   - プレイリストごとに更新時刻を持ち、端末間で「新しい方」を採用してマージする
+   - 削除は「削除した記録」を残して、ほかの端末にも反映する
    ========================================================= */
-async function loadPlaylistsRemote() {
-  try {
-    const p = new URLSearchParams({ spaces: 'appDataFolder', q: "name='playlists.json'", fields: 'files(id)' });
-    const r = await (await gfetch(API + 'files?' + p)).json();
-    if (!r.files?.length) { if (S.playlists.length) savePlaylistsRemote(); return; }
-    S.plFileId = r.files[0].id; LS.set('plFileId', S.plFileId);
-    const data = await (await gfetch(API + 'files/' + S.plFileId + '?alt=media')).json();
-    if ((data.updated || 0) > S.plUpdated) {
-      S.playlists = data.playlists || []; S.plUpdated = data.updated || 0;
-      LS.set('playlists', S.playlists); LS.set('plUpdated', S.plUpdated);
-      render();
-    } else if (S.plUpdated > (data.updated || 0)) {
-      savePlaylistsRemote();
-    }
-  } catch (err) { console.warn('プレイリスト同期失敗', err); }
+let syncing = null;
+let lastSyncAt = 0;
+
+function mergePlaylists(remote) {
+  const rPl = remote?.playlists || [];
+  const rDel = remote?.deleted || [];
+  // 削除記録をまとめる（新しい方を採用、90日より古いものは捨てる）
+  const del = new Map();
+  [...S.plDeleted, ...rDel].forEach((d) => { if (!del.has(d.id) || del.get(d.id) < d.at) del.set(d.id, d.at); });
+  // 手元のオブジェクトを使い回して、画面が参照中のプレイリストがずれないようにする
+  const local = new Map(S.playlists.map((p) => [p.id, p]));
+  const order = [];
+  rPl.forEach((rp) => {
+    const lp = local.get(rp.id);
+    if (!lp) { local.set(rp.id, { ...rp, items: [...rp.items] }); }
+    else if ((rp.updated || 0) > (lp.updated || 0)) { Object.assign(lp, rp, { items: [...rp.items] }); }
+    order.push(rp.id);
+  });
+  S.playlists.forEach((p) => { if (!order.includes(p.id)) order.push(p.id); });
+  S.playlists = order.map((id) => local.get(id)).filter((p) => { const d = del.get(p.id); return !(d && d >= (p.updated || 0)); });
+  S.plDeleted = [...del].map(([id, at]) => ({ id, at })).filter((d) => Date.now() - d.at < 90 * 864e5);
 }
 
-let saveTimer = null;
-function savePlaylists() {
-  S.plUpdated = Date.now();
-  LS.set('playlists', S.playlists); LS.set('plUpdated', S.plUpdated);
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(savePlaylistsRemote, 1200);
-}
-async function savePlaylistsRemote() {
-  if (!isLoggedIn()) return;
-  const body = JSON.stringify({ version: 1, updated: S.plUpdated, playlists: S.playlists });
+async function fetchRemotePlaylists() {
+  if (!S.plFileId) {
+    const p = new URLSearchParams({ spaces: 'appDataFolder', q: "name='playlists.json'", fields: 'files(id)' });
+    const r = await (await gfetch(API + 'files?' + p)).json();
+    if (!r.files?.length) return null;
+    S.plFileId = r.files[0].id; LS.set('plFileId', S.plFileId);
+  }
   try {
-    if (S.plFileId) {
-      await gfetch(UPLOAD + 'files/' + S.plFileId + '?uploadType=media', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body });
-    } else {
-      const boundary = 'dp' + uid();
-      const meta = JSON.stringify({ name: 'playlists.json', parents: ['appDataFolder'], mimeType: 'application/json' });
-      const multipart = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n--${boundary}\r\nContent-Type: application/json\r\n\r\n${body}\r\n--${boundary}--`;
-      const r = await (await gfetch(UPLOAD + 'files?uploadType=multipart&fields=id', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + boundary }, body: multipart })).json();
-      S.plFileId = r.id; LS.set('plFileId', S.plFileId);
-    }
+    return await (await gfetch(API + 'files/' + S.plFileId + '?alt=media')).json();
   } catch (err) {
-    if (String(err.message).startsWith('404')) { S.plFileId = null; LS.del('plFileId'); savePlaylistsRemote(); }
-    else console.warn('プレイリスト保存失敗', err);
+    if (String(err.message).startsWith('404')) { S.plFileId = null; LS.del('plFileId'); return fetchRemotePlaylists(); }
+    throw err;
   }
 }
+
+async function writeRemotePlaylists() {
+  const body = JSON.stringify({ version: 2, updated: Date.now(), playlists: S.playlists, deleted: S.plDeleted });
+  if (S.plFileId) {
+    await gfetch(UPLOAD + 'files/' + S.plFileId + '?uploadType=media', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body });
+  } else {
+    const boundary = 'dp' + uid();
+    const meta = JSON.stringify({ name: 'playlists.json', parents: ['appDataFolder'], mimeType: 'application/json' });
+    const multipart = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n--${boundary}\r\nContent-Type: application/json\r\n\r\n${body}\r\n--${boundary}--`;
+    const r = await (await gfetch(UPLOAD + 'files?uploadType=multipart&fields=id', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + boundary }, body: multipart })).json();
+    S.plFileId = r.id; LS.set('plFileId', S.plFileId);
+  }
+}
+
+// ドライブ上のプレイリストと手元をマージし、差があれば両方を最新にする
+function syncPlaylists() {
+  if (!isLoggedIn()) return Promise.resolve();
+  if (syncing) return syncing.then(() => syncPlaylists());
+  syncing = (async () => {
+    try {
+      const remote = await fetchRemotePlaylists();
+      const beforeLocal = JSON.stringify(S.playlists);
+      mergePlaylists(remote);
+      LS.set('playlists', S.playlists); LS.set('plDeleted', S.plDeleted);
+      const same = (a, b) => JSON.stringify(a || []) === JSON.stringify(b || []);
+      if (!remote || !same(remote.playlists, S.playlists) || !same(remote.deleted, S.plDeleted)) await writeRemotePlaylists();
+      lastSyncAt = Date.now();
+      if (JSON.stringify(S.playlists) !== beforeLocal) render(false);
+    } catch (err) {
+      if (err.message !== 'auth') console.warn('プレイリスト同期失敗', err);
+    } finally { syncing = null; }
+  })();
+  return syncing;
+}
+const loadPlaylistsRemote = syncPlaylists;
+
+// 編集したら：そのプレイリストの更新時刻を付けて保存 → 少し待ってドライブと同期
+let saveTimer = null;
+function savePlaylists(changed) {
+  if (changed) changed.updated = Date.now();
+  LS.set('playlists', S.playlists); LS.set('plDeleted', S.plDeleted);
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(syncPlaylists, 1000);
+}
+
+// アプリを開き直したとき・戻ってきたとき、表示中は1分ごとに自動同期
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && Date.now() - lastSyncAt > 5000) syncPlaylists();
+});
+setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - lastSyncAt > 55000) syncPlaylists(); }, 60000);
 
 /* =========================================================
    再生エンジン
@@ -1120,16 +1181,16 @@ $('#main').addEventListener('click', (e) => {
     if (a === 'playall') return setQueue(currentListIds, 0, false);
     if (a === 'shuffleall') return setQueue(currentListIds, 0, true);
     if (a === 'back') { S.folderId = null; S.playlistId = null; return render(); }
-    if (a === 'newpl') return askName('新しいプレイリスト', '', (n) => { S.playlists.push({ id: uid(), name: n, items: [] }); savePlaylists(); render(); });
-    if (a === 'saveq') return askName('キューをプレイリストに保存', '', (n) => { S.playlists.push({ id: uid(), name: n, items: [...S.queue] }); savePlaylists(); toast('保存しました'); });
+    if (a === 'newpl') return askName('新しいプレイリスト', '', (n) => { S.playlists.push({ id: uid(), name: n, items: [], updated: Date.now() }); savePlaylists(); render(); });
+    if (a === 'saveq') return askName('キューをプレイリストに保存', '', (n) => { S.playlists.push({ id: uid(), name: n, items: [...S.queue], updated: Date.now() }); savePlaylists(); toast('保存しました'); });
     const pl = S.playlists.find((p) => p.id === S.playlistId);
     if (pl) {
       const pos = Number(act.dataset.pos);
-      if (a === 'renamepl') return askName('名前を変更', pl.name, (n) => { pl.name = n; savePlaylists(); render(); });
-      if (a === 'delpl') { if (confirm(`「${pl.name}」を削除しますか？（曲のファイル自体は消えません）`)) { S.playlists = S.playlists.filter((p) => p !== pl); S.playlistId = null; savePlaylists(); render(); } return; }
-      if (a === 'mvup' && pos > 0) { [pl.items[pos - 1], pl.items[pos]] = [pl.items[pos], pl.items[pos - 1]]; savePlaylists(); return render(false); }
-      if (a === 'mvdown' && pos < pl.items.length - 1) { [pl.items[pos + 1], pl.items[pos]] = [pl.items[pos], pl.items[pos + 1]]; savePlaylists(); return render(false); }
-      if (a === 'rmpl') { pl.items.splice(pos, 1); savePlaylists(); return render(false); }
+      if (a === 'renamepl') return askName('名前を変更', pl.name, (n) => { pl.name = n; savePlaylists(pl); render(); });
+      if (a === 'delpl') { if (confirm(`「${pl.name}」を削除しますか？（曲のファイル自体は消えません）`)) { S.plDeleted.push({ id: pl.id, at: Date.now() }); S.playlists = S.playlists.filter((p) => p !== pl); S.playlistId = null; savePlaylists(); render(); } return; }
+      if (a === 'mvup' && pos > 0) { [pl.items[pos - 1], pl.items[pos]] = [pl.items[pos], pl.items[pos - 1]]; savePlaylists(pl); return render(false); }
+      if (a === 'mvdown' && pos < pl.items.length - 1) { [pl.items[pos + 1], pl.items[pos]] = [pl.items[pos], pl.items[pos + 1]]; savePlaylists(pl); return render(false); }
+      if (a === 'rmpl') { pl.items.splice(pos, 1); savePlaylists(pl); return render(false); }
     }
     return;
   }
@@ -1160,6 +1221,54 @@ document.addEventListener('keydown', (e) => {
   if (e.code === 'ArrowRight' && e.shiftKey) next();
   if (e.code === 'ArrowLeft' && e.shiftKey) prev();
 });
+
+/* ---------- 最新の状態に更新（引っ張って更新／更新ボタン） ---------- */
+let refreshingAll = false;
+async function refreshAll() {
+  if (refreshingAll) return;
+  if (!isLoggedIn()) { toast('先にGoogleでログインしてください'); return; }
+  refreshingAll = true;
+  $('#btnRefresh').classList.add('spinning');
+  try {
+    const [, added] = await Promise.all([syncPlaylists(), scanLibrary({ quiet: true })]);
+    toast(added > 0 ? `最新の状態にしました（新しい曲 ${added} 件）` : '最新の状態にしました', 1800);
+  } finally {
+    refreshingAll = false;
+    $('#btnRefresh').classList.remove('spinning');
+  }
+}
+$('#btnRefresh').addEventListener('click', refreshAll);
+
+(function setupPullToRefresh() {
+  const main = $('#main'), ptr = $('#ptr'), text = $('#ptrText');
+  const TRIGGER = 64;
+  let startY = null, dist = 0;
+  const setH = (h, anim) => { ptr.classList.toggle('anim', !!anim); ptr.style.height = h + 'px'; };
+  main.addEventListener('touchstart', (e) => {
+    if (refreshingAll || main.scrollTop > 0 || isFs() || document.querySelector('.modal.show')) { startY = null; return; }
+    startY = e.touches[0].clientY; dist = 0;
+  }, { passive: true });
+  main.addEventListener('touchmove', (e) => {
+    if (startY === null) return;
+    const dy = e.touches[0].clientY - startY;
+    if (dy <= 0 || main.scrollTop > 0) { dist = 0; setH(0); return; }
+    dist = Math.min(96, dy * 0.5);
+    setH(dist);
+    text.textContent = dist >= TRIGGER ? '離すと更新' : '↓ 引っ張って更新';
+  }, { passive: true });
+  const end = async () => {
+    if (startY === null) return;
+    startY = null;
+    if (dist >= TRIGGER) {
+      ptr.classList.add('busy'); text.textContent = '更新中…'; setH(48, true);
+      await refreshAll();
+      ptr.classList.remove('busy');
+    }
+    setH(0, true); dist = 0;
+  };
+  main.addEventListener('touchend', end);
+  main.addEventListener('touchcancel', end);
+})();
 
 /* ---------- モーダル ---------- */
 function openModal(id) { $(id).classList.add('show'); }
@@ -1201,11 +1310,11 @@ function openAdd(ids) {
 $('#addList').addEventListener('click', (e) => {
   const o = e.target.closest('[data-addto]'); if (!o) return;
   const pl = S.playlists.find((p) => p.id === o.dataset.addto);
-  pl.items.push(...addIds); savePlaylists(); closeModals(); toast(`「${pl.name}」に追加しました`);
+  pl.items.push(...addIds); savePlaylists(pl); closeModals(); toast(`「${pl.name}」に追加しました`);
 });
 $('#btnAddNew').addEventListener('click', () => {
   closeModals();
-  askName('新しいプレイリスト', '', (n) => { S.playlists.push({ id: uid(), name: n, items: [...addIds] }); savePlaylists(); toast(`「${n}」を作って追加しました`); });
+  askName('新しいプレイリスト', '', (n) => { S.playlists.push({ id: uid(), name: n, items: [...addIds], updated: Date.now() }); savePlaylists(); toast(`「${n}」を作って追加しました`); });
 });
 
 let nameCb = null;
