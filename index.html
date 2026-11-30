@@ -608,6 +608,11 @@ let lastSyncAt = 0;
 function mergePlaylists(remote) {
   const rPl = remote?.playlists || [];
   const rDel = remote?.deleted || [];
+  // 改修前のデータ（プレイリストごとの更新時刻なし）は、旧方式の「最後に保存した時刻」を使う
+  const legacyLocal = LS.get('plUpdated', 0);
+  S.playlists.forEach((p) => { if (!p.updated) p.updated = legacyLocal; });
+  const legacyRemote = remote && remote.version === 1 ? (remote.updated || 0) : 0;
+  rPl.forEach((p) => { if (!p.updated) p.updated = legacyRemote; });
   // 削除記録をまとめる（新しい方を採用、90日より古いものは捨てる）
   const del = new Map();
   [...S.plDeleted, ...rDel].forEach((d) => { if (!del.has(d.id) || del.get(d.id) < d.at) del.set(d.id, d.at); });

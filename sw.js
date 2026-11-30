@@ -2,7 +2,7 @@
 // 役割1: /stream/<fileId> へのリクエストに認証ヘッダーを付けて Google Drive から分割取得（Range対応）する
 // 役割2: アプリ本体（HTMLなど）をキャッシュして、電波が弱くても画面だけは開けるようにする
 
-const SHELL_CACHE = 'drive-player-shell-v8';
+const SHELL_CACHE = 'drive-player-shell-v9';
 const SHELL_FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 let TOKEN = null;
@@ -63,7 +63,7 @@ self.addEventListener('fetch', (e) => {
   // アプリ本体: ネット優先、ダメならキャッシュ
   if (e.request.method === 'GET') {
     e.respondWith(
-      fetch(e.request)
+      fetch(e.request, { cache: 'no-cache' })   // 更新したアプリがすぐ届くように毎回サーバーに確認
         .then((res) => {
           if (res.ok && url.pathname.match(/(\/|\.html|\.webmanifest|\.png)$/)) {
             const copy = res.clone();
