@@ -669,7 +669,8 @@ async function playIndex(i, autoplay = true, startAt = 0) {
   if (!t) return;
   maybeRefreshToken();
 
-  const el = t.kind === 'video' ? vid : aud;
+  // 画面を閉じている間は、動画も音声だけで再生する（スマホは裏で動画を再生できないため）
+  const el = t.kind === 'video' && !(needsBgAudio && document.hidden) ? vid : aud;
   const other = el === vid ? aud : vid;
   if (el !== vid && isFs()) exitFullscreen();
   other.pause(); other.removeAttribute('src'); other.load();
@@ -705,7 +706,7 @@ function togglePlay() {
   }
   maybeRefreshToken();
   if (!media.src) { playIndex(S.qIndex, true, pendingSeek); return; }
-  if (media.paused) media.play().catch(() => {}); else media.pause();
+  if (media.paused) media.play().catch(() => {}); else { userPausedAt = Date.now(); media.pause(); }
 }
 
 function next(auto = false) {
@@ -803,6 +804,42 @@ function resumeAfterReauth() {
   if (!S.library.length) scanLibrary();
 }
 
+/* ---------- 画面を閉じても再生を続ける（スマホ） ----------
+   iPhone/Android は画面を閉じると動画の再生を止めるので、裏に回った瞬間に
+   同じファイルを音声だけの再生に切り替え、戻ってきたら映像付きに戻す */
+const needsBgAudio = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+// 「最後の操作が再生だったか」で判定する（OSの一時停止と画面切り替えの通知の順番に左右されないように）
+let userPausedAt = 0, lastPlayAt = 0;
+vid.addEventListener('play', () => { lastPlayAt = Date.now(); });
+
+function swapElement(to, pos, play) {
+  const from = to === vid ? aud : vid;
+  const src = from.getAttribute('src');
+  if (!src) return;
+  from.pause();
+  media = to;
+  pendingSeek = pos;
+  to.src = src;
+  if (play) to.play().catch(() => updatePlayButton());
+  from.removeAttribute('src'); from.load();
+  updateVideoBox(); updatePlayButton();
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (!needsBgAudio) return;
+  const t = current();
+  if (!t || t.kind !== 'video') return;
+  if (document.visibilityState === 'hidden') {
+    if (media !== vid || vid.ended) return;
+    // ユーザーが自分で止めていた場合はそのまま。OSに止められた場合は再生を続ける
+    const wasPlaying = !vid.paused || lastPlayAt > userPausedAt;
+    if (!wasPlaying) return;
+    swapElement(aud, vid.currentTime || 0, true);
+  } else if (media === aud) {
+    swapElement(vid, aud.currentTime || 0, !aud.paused);
+  }
+});
+
 /* ---------- ロック画面・イヤホン操作 ---------- */
 function updateMediaSession(t) {
   if (!('mediaSession' in navigator)) return;
@@ -816,7 +853,7 @@ if ('mediaSession' in navigator) {
   const ms = navigator.mediaSession;
   const set = (a, f) => { try { ms.setActionHandler(a, f); } catch {} };
   set('play', () => togglePlay());
-  set('pause', () => media.pause());
+  set('pause', () => { userPausedAt = Date.now(); media.pause(); });
   set('previoustrack', () => prev());
   set('nexttrack', () => next());
   set('seekbackward', (e) => { media.currentTime = Math.max(0, media.currentTime - (e.seekOffset || 10)); });
