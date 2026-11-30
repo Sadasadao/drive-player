@@ -75,6 +75,10 @@
   .videobox { background: #000; display: none; position: relative; }
   .videobox.show { display: block; }
   .videobox video { width: 100%; max-height: 42vh; display: block; background: #000; }
+  .videobox video:fullscreen { max-height: none; width: 100%; height: 100%; object-fit: contain; }
+  .fsbtn { position: absolute; right: 10px; bottom: 10px; width: 40px; height: 40px; border-radius: 10px; background: rgba(0,0,0,.55); color: #fff; display: grid; place-items: center; }
+  .fsbtn svg { width: 22px; height: 22px; }
+  .fsbtn:hover { background: rgba(0,0,0,.8); }
 
   /* プレーヤー */
   .player { background: var(--panel); border-top: 1px solid var(--line); padding: 8px 12px calc(10px + var(--safe-b)); }
@@ -137,7 +141,8 @@
   <div class="banner" id="authBanner"><span>ログインの有効期限（約1時間）が切れました</span><button id="btnReauth">再接続</button></div>
   <main id="main"></main>
 
-  <div class="videobox" id="videobox"><video id="vid" playsinline preload="metadata"></video></div>
+  <div class="videobox" id="videobox"><video id="vid" playsinline preload="metadata"></video>
+    <button class="fsbtn" id="btnFull" title="全画面で見る（ダブルタップでも可）"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg></button></div>
   <audio id="aud" preload="metadata"></audio>
 
   <div class="player" id="player">
@@ -517,6 +522,7 @@ async function playIndex(i, autoplay = true, startAt = 0) {
 
   const el = t.kind === 'video' ? vid : aud;
   const other = el === vid ? aud : vid;
+  if (el !== vid && document.fullscreenElement === vid) document.exitFullscreen().catch(() => {});
   other.pause(); other.removeAttribute('src'); other.load();
   media = el;
   if (blobUrl) { URL.revokeObjectURL(blobUrl); blobUrl = null; }
@@ -699,6 +705,24 @@ function updateModeButtons() {
   $('#btnVideo').style.display = t && t.kind === 'video' ? '' : 'none';
   $('#btnVideo').classList.toggle('on', S.videoVisible);
 }
+
+/* ---------- 全画面表示 ---------- */
+function enterFullscreen() {
+  const t = current();
+  if (!t || t.kind !== 'video') return;
+  if (!S.videoVisible) { S.videoVisible = true; LS.set('videoVisible', true); updateVideoBox(); }
+  if (document.fullscreenEnabled && vid.requestFullscreen) {
+    // PC・Android・iPad：アプリの中で全画面（標準の操作バー付き）
+    vid.controls = true;
+    vid.requestFullscreen().catch(() => { vid.controls = false; if (vid.webkitEnterFullscreen) vid.webkitEnterFullscreen(); });
+  } else if (vid.webkitEnterFullscreen) {
+    // iPhone：iOS標準の動画プレーヤーで全画面
+    vid.webkitEnterFullscreen();
+  }
+}
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) vid.controls = false; });
+$('#btnFull').addEventListener('click', (e) => { e.stopPropagation(); enterFullscreen(); });
+vid.addEventListener('dblclick', enterFullscreen);
 
 function updateVideoBox() {
   const t = current();
@@ -887,6 +911,7 @@ $('#btnReauth').addEventListener('click', () => login('').catch(() => {}));
 document.addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT') return;
   if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+  if (e.code === 'KeyF') enterFullscreen();
   if (e.code === 'ArrowRight' && e.shiftKey) next();
   if (e.code === 'ArrowLeft' && e.shiftKey) prev();
 });
