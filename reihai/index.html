@@ -1,0 +1,1028 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>礼拝フォロー</title>
+<meta name="theme-color" content="#121014">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="礼拝フォロー">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<style>
+  :root {
+    --bg: #121014; --panel: #1b181e; --panel2: #24202a; --line: #332e3a;
+    --text: #eeeaf2; --sub: #958ea0; --accent: #f2c14e; --accent2: #d9a730; --danger: #ff6b6b;
+    --sun: #f2c14e; --wed: #8fb8ff; --dawn: #c9a7ff;
+    --safe-b: env(safe-area-inset-bottom, 0px); --safe-t: env(safe-area-inset-top, 0px);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Segoe UI", sans-serif; font-size: 15px; }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+  a { color: inherit; }
+  .app { display: flex; flex-direction: column; height: 100%; max-width: 900px; margin: 0 auto; }
+
+  header { padding: calc(10px + var(--safe-t)) 14px 8px; display: flex; gap: 10px; align-items: center; }
+  .logo { font-weight: 700; letter-spacing: .02em; display: flex; align-items: center; gap: 8px; white-space: nowrap; margin-right: auto; }
+  .logo i { width: 22px; height: 22px; border-radius: 6px; background: linear-gradient(135deg, var(--accent), #e07a3f); display: inline-block; position: relative; }
+  .logo i::after { content: ""; position: absolute; left: 8px; top: 6px; border-left: 8px solid #121014; border-top: 5px solid transparent; border-bottom: 5px solid transparent; }
+  .iconbtn { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; flex: none; }
+  .iconbtn:hover { background: var(--panel2); }
+  .iconbtn svg { width: 20px; height: 20px; }
+  .iconbtn.spinning svg { animation: spin .8s linear infinite; }
+
+  nav.tabs { display: flex; gap: 4px; padding: 0 10px 8px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+  nav.tabs button { padding: 7px 14px; border-radius: 999px; color: var(--sub); white-space: nowrap; }
+  nav.tabs button.on { background: var(--panel2); color: var(--text); font-weight: 600; }
+
+  /* 動画（上部に表示） */
+  .videobox { background: #000; display: none; position: relative; }
+  .videobox.show { display: block; }
+  .videobox .frame { width: 100%; aspect-ratio: 16 / 9; max-height: 38vh; margin: 0 auto; }
+  .videobox .frame iframe, .videobox .frame > div { width: 100%; height: 100%; display: block; border: 0; }
+  @media (min-width: 700px) { .videobox .frame { max-height: 46vh; } }
+
+  main { flex: 1; overflow-y: auto; padding: 6px 6px 12px; -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain; }
+  .ptr { height: 0; overflow: hidden; display: flex; align-items: flex-end; justify-content: center; color: var(--sub); font-size: 13px; flex: none; }
+  .ptr.anim { transition: height .2s; }
+  .ptr span { padding-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+  .ptr .spin { width: 16px; height: 16px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; display: none; animation: spin .8s linear infinite; }
+  .ptr.busy .spin { display: inline-block; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .chips { display: flex; gap: 6px; padding: 4px 8px 8px; align-items: center; flex-wrap: wrap; }
+  .chips button { padding: 5px 12px; border-radius: 999px; border: 1px solid var(--line); color: var(--sub); font-size: 13px; }
+  .chips button.on { border-color: var(--accent); color: var(--accent); }
+  .chips .sort { margin-left: auto; }
+  .status { display: flex; align-items: center; gap: 8px; padding: 2px 10px 8px; font-size: 12.5px; color: var(--sub); flex-wrap: wrap; }
+  .status a, .status button { color: var(--accent); text-decoration: none; font-size: 12.5px; padding: 0; }
+
+  .row { display: flex; align-items: center; gap: 12px; padding: 9px 8px; border-radius: 10px; cursor: pointer; }
+  .row:hover { background: var(--panel); }
+  .row.playing { background: rgba(242,193,78,.09); }
+  .row.dim { opacity: .45; }
+  .date { width: 46px; flex: none; text-align: center; line-height: 1.15; }
+  .date b { display: block; font-size: 16px; font-variant-numeric: tabular-nums; }
+  .date small { color: var(--sub); font-size: 11.5px; }
+  .date.sun small { color: var(--sun); }
+  .meta { flex: 1; min-width: 0; }
+  .kind { font-weight: 600; display: flex; align-items: center; gap: 6px; }
+  .kind .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  .dot.sun { background: var(--sun); } .dot.wed { background: var(--wed); } .dot.dawn { background: var(--dawn); }
+  .row.playing .kind { color: var(--accent); }
+  .theme { margin-top: 3px; font-size: 14px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .theme.wait { color: var(--sub); font-size: 12.5px; }
+  .note { color: var(--sub); font-size: 12.5px; margin-top: 3px; }
+  .watched { color: var(--sub); font-size: 11px; font-weight: 400; border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; }
+  .rowbtn { width: 34px; height: 34px; border-radius: 8px; display: grid; place-items: center; color: var(--sub); flex: none; }
+  .rowbtn:hover { background: var(--panel2); color: var(--text); }
+  .rowbtn svg { width: 18px; height: 18px; }
+  .sep { padding: 14px 10px 4px; font-size: 12px; color: var(--sub); letter-spacing: .05em; }
+
+  .toolbar { display: flex; gap: 8px; align-items: center; padding: 6px 8px 10px; flex-wrap: wrap; }
+  .toolbar h2 { font-size: 18px; margin: 0 auto 0 0; display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .toolbar h2 span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pill { padding: 7px 14px; border-radius: 999px; background: var(--panel2); border: 1px solid var(--line); white-space: nowrap; }
+  .pill.primary { background: var(--accent); color: #1d1606; border-color: var(--accent); font-weight: 600; }
+  .empty { text-align: center; color: var(--sub); padding: 48px 20px; line-height: 1.8; }
+  .empty .pill { margin-top: 14px; display: inline-block; }
+  .hero { text-align: center; padding: 56px 20px; }
+  .hero h1 { font-size: 22px; margin: 0 0 10px; }
+  .hero p { color: var(--sub); line-height: 1.8; margin: 0 0 22px; }
+
+  /* プレーヤー */
+  .player { background: var(--panel); border-top: 1px solid var(--line); padding: 8px 12px calc(10px + var(--safe-b)); display: flex; align-items: center; gap: 10px; }
+  .player .meta .kind { font-size: 14px; }
+  .player .meta .sub { color: var(--sub); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+  .controls { display: flex; align-items: center; gap: 2px; flex: none; }
+  .ctl { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: var(--sub); }
+  .ctl svg { width: 22px; height: 22px; }
+  .ctl.big { width: 46px; height: 46px; background: var(--text); color: var(--bg); }
+  .ctl:disabled { opacity: .35; }
+  .ctl.yt { color: var(--text); }
+
+  .modal { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: none; align-items: flex-end; justify-content: center; z-index: 50; }
+  .modal.show { display: flex; }
+  .sheet { background: var(--panel); width: 100%; max-width: 560px; border-radius: 16px 16px 0 0; padding: 18px 18px calc(18px + var(--safe-b)); max-height: 86vh; overflow-y: auto; }
+  @media (min-width: 700px) { .modal { align-items: center; } .sheet { border-radius: 16px; } }
+  .sheet h3 { margin: 0 0 12px; font-size: 17px; }
+  .sheet label { display: block; font-size: 13px; color: var(--sub); margin: 12px 0 6px; }
+  .sheet input[type=text] { width: 100%; background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; color: var(--text); outline: none; font: inherit; }
+  .sheet .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; flex-wrap: wrap; }
+  .sheet .note { line-height: 1.7; }
+  .pl-option { display: flex; align-items: center; gap: 10px; padding: 11px 10px; border-radius: 10px; cursor: pointer; }
+  .pl-option:hover { background: var(--panel2); }
+  .danger { color: var(--danger); }
+
+  .toast { position: fixed; left: 50%; bottom: calc(96px + var(--safe-b)); transform: translateX(-50%); background: #35303c; color: var(--text); padding: 10px 16px; border-radius: 10px; font-size: 13.5px; z-index: 60; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; text-align: center; line-height: 1.6; }
+  .toast.show { opacity: 1; }
+  .banner { background: #3a2a12; color: #ffd28a; padding: 10px 14px; font-size: 13.5px; display: none; align-items: center; gap: 10px; }
+  .banner.show { display: flex; }
+  .banner button { margin-left: auto; background: #ffd28a; color: #2a1d08; padding: 6px 12px; border-radius: 8px; font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="logo"><i></i>礼拝フォロー</div>
+    <button class="iconbtn" id="btnRefresh" title="最新の状態に更新">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
+    </button>
+    <button class="iconbtn" id="btnSettings" title="設定">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+    </button>
+  </header>
+  <div class="videobox" id="videobox"><div class="frame"><div id="yt"></div></div></div>
+  <nav class="tabs" id="tabs">
+    <button data-view="list" class="on">一覧</button>
+    <button data-view="playlists">プレイリスト</button>
+  </nav>
+  <div class="banner" id="authBanner"><span>ログインが切れました。もう一度ログインしてください</span><button id="btnReauth">ログイン</button></div>
+  <div class="ptr" id="ptr"><span><i class="spin"></i><b id="ptrText" style="font-weight:500">↓ 引っ張って更新</b></span></div>
+  <main id="main"></main>
+
+  <div class="player" id="player">
+    <div class="meta">
+      <div class="kind" id="nowKind">再生していません</div>
+      <div class="sub" id="nowSub">一覧の礼拝をタップすると再生します</div>
+    </div>
+    <div class="controls">
+      <button class="ctl" id="btnPrev" title="前へ"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
+      <button class="ctl big" id="btnPlay" title="再生/一時停止"></button>
+      <button class="ctl" id="btnNext" title="次へ"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
+      <a class="ctl yt" id="btnYT" title="YouTubeアプリで開く（画面を閉じて聞くとき）" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3h7v7M21 3l-9 9"/><path d="M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/></svg></a>
+    </div>
+  </div>
+</div>
+
+<!-- 設定 -->
+<div class="modal" id="mSettings">
+  <div class="sheet">
+    <h3>設定</h3>
+    <div class="note" style="color:var(--sub);font-size:13px">Gmailに届いた礼拝の配信URLと、ドライブの御言葉ファイルの主題を、あなたのブラウザが直接読み取って一覧にします。データが他のサーバーに送られることはありません。</div>
+    <label for="inSubject">フォロー情報を取り寄せるメールの件名</label>
+    <input type="text" id="inSubject" placeholder="例：フォロー 部署名 名前" autocomplete="off">
+    <div class="note" style="color:var(--sub);font-size:12.5px;margin-top:6px">送信済みメールから自動で入ります。「フォローを取り寄せる」を押すと、この件名でメールアプリが開きます。</div>
+    <div class="note" style="margin-top:14px"><a href="../privacy.html" target="_blank" style="color:var(--sub);font-size:13px">プライバシーポリシー</a></div>
+    <div class="actions">
+      <button class="pill danger" id="btnLogout">ログアウト</button>
+      <button class="pill" id="btnReload">読み込み直す</button>
+      <button class="pill" data-close>閉じる</button>
+      <button class="pill primary" id="btnSaveSettings">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- プレイリストに追加 -->
+<div class="modal" id="mAdd">
+  <div class="sheet">
+    <h3 id="addTitle">プレイリストに追加</h3>
+    <div id="addList"></div>
+    <div class="actions">
+      <button class="pill" data-close>キャンセル</button>
+      <button class="pill primary" id="btnAddNew">＋ 新しいプレイリスト</button>
+    </div>
+  </div>
+</div>
+
+<!-- 名前入力 -->
+<div class="modal" id="mName">
+  <div class="sheet">
+    <h3 id="nameTitle">プレイリスト名</h3>
+    <input type="text" id="inName" placeholder="例：11月の主日" autocomplete="off">
+    <div class="actions">
+      <button class="pill" data-close>キャンセル</button>
+      <button class="pill primary" id="btnNameOk">OK</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="https://accounts.google.com/gsi/client" async defer onload="window.gisLoaded && window.gisLoaded()"></script>
+<script>
+'use strict';
+/* =========================================================
+   礼拝フォロー — Gmailに届いた礼拝の配信URLを一覧・連続再生する
+   （Drive Player と同じ Google Cloud クライアント・ログイン維持サーバーを共用）
+   ========================================================= */
+
+/* ---------- 設定 ---------- */
+const CLIENT_ID = '959492252639-ou5vap27883jdv7m32fj2brc178mckc2.apps.googleusercontent.com';
+const AUTH_URL = 'https://script.google.com/macros/s/AKfycbzq43OnTnSIdAZ1EymlIsWKPXnWXy9M7k99QeFxLMljkomTXI39TQ7zUNjl9n3__Wr_/exec';
+const SCOPES = 'https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.appdata';
+const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me/';
+const DRIVE = 'https://www.googleapis.com/drive/v3/';
+const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/';
+const MAIL_QUERY = 'subject:(フォロー OR 配信 OR 主日礼拝) -in:sent -category:promotions -category:social';
+const LOOKBACK_DAYS = 60;
+const PL_FILE = 'reihai-playlists.json';
+
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem('rh_' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('rh_' + k, JSON.stringify(v)); } catch {} },
+  del(k) { try { localStorage.removeItem('rh_' + k); } catch {} },
+};
+
+const TYPES = {
+  sun: { label: '主日礼拝', short: '主日', order: 1 },
+  wed: { label: '水曜礼拝', short: '水曜', order: 1 },
+  dawn: { label: '明け方の礼拝', short: '明け方', order: 0 },
+};
+
+const S = {
+  session: null, token: null, tokenExp: 0, authExpired: false,
+  entries: LS.get('entries', {}),        // key → {key,ymd,dow,type,label,kind,vid,url,pw,note,mt}
+  seen: new Set(LS.get('seen', [])),     // 読み込み済みのメールID
+  titles: LS.get('titles', {}),          // key → {t:'主題'} or {miss:true, at}
+  watched: LS.get('watched', {}),        // vid → true
+  pos: LS.get('pos', {}),                // vid → 秒
+  unavail: LS.get('unavail', {}),        // vid → true（再生できなかった）
+  playlists: LS.get('playlists', []),    // {id,name,items:[key],updatedAt}
+  plDeleted: LS.get('plDeleted', []),    // {id,at}
+  plFileId: LS.get('plFileId', null),
+  subject: LS.get('subject', ''), mailTo: LS.get('mailTo', ''),
+  lastFetch: LS.get('lastFetch', 0),
+  view: 'list', playlistId: null, filter: LS.get('filter', 'all'), sort: LS.get('sort', 'desc'),
+  queue: [], qi: -1, playing: false, loading: false, progress: '',
+};
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const uid = () => Math.random().toString(36).slice(2, 10);
+const ICON = {
+  plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  ext: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3h7v7M21 3l-9 9"/><path d="M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/></svg>',
+  up: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m6 15 6-6 6 6"/></svg>',
+  down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg>',
+  x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+  back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m15 18-6-6 6-6"/></svg>',
+  edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>',
+  play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>',
+  pause: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>',
+};
+
+function toast(msg, ms = 2400) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), ms); }
+function saveEntries() { LS.set('entries', S.entries); LS.set('seen', [...S.seen].slice(-3000)); }
+
+/* =========================================================
+   認証（Drive Player と同じログイン維持サーバーを使う。セッションはアプリごと）
+   ========================================================= */
+let codeClient = null, tokenWaiters = [], refreshing = null, refreshTimer = null;
+
+window.gisLoaded = function () { initAuth(); };
+function initAuth() {
+  if (!window.google || !google.accounts) return;
+  codeClient = google.accounts.oauth2.initCodeClient({
+    client_id: CLIENT_ID, scope: SCOPES, ux_mode: 'popup', prompt: 'consent',
+    callback: onCode,
+    error_callback: (err) => {
+      tokenWaiters.splice(0).forEach((w) => w.reject(err));
+      if (err && err.type === 'popup_closed') toast('ログインがキャンセルされました');
+      else if (err && err.type === 'popup_failed_to_open') toast('ポップアップがブロックされました。許可してからもう一度お試しください', 4000);
+    },
+  });
+}
+function login() {
+  if (!codeClient) initAuth();
+  if (!codeClient) { toast('Googleのログイン部品を読み込み中です。少し待ってからもう一度'); return Promise.reject(new Error('gis not ready')); }
+  return new Promise((resolve, reject) => { tokenWaiters.push({ resolve, reject }); codeClient.requestCode(); });
+}
+async function authPost(body) {
+  const res = await fetch(AUTH_URL, { method: 'POST', body: JSON.stringify(body), redirect: 'follow' });
+  if (!res.ok) throw new Error('auth server ' + res.status);
+  return res.json();
+}
+async function onCode(resp) {
+  if (resp.error) { tokenWaiters.splice(0).forEach((w) => w.reject(resp)); toast('ログインできませんでした: ' + resp.error); return; }
+  try {
+    toast('ログイン中…', 8000);
+    const r = await authPost({ action: 'exchange', code: resp.code });
+    if (r.error === 'no_refresh_token') throw new Error('ログイン維持の許可が取れませんでした。Googleアカウントの「サードパーティ製のアプリとサービス」からこのアプリのアクセスを削除して、もう一度ログインしてください');
+    if (r.error) throw new Error(r.error);
+    S.session = r.session; LS.set('session', S.session);
+    if (r.scope && !r.scope.includes('gmail.readonly')) toast('Gmailの読み取りにチェックを入れてください（配信URLの取得に必要です）', 5000);
+    else if (r.scope && !r.scope.includes('drive.readonly')) toast('ドライブの読み取りにチェックを入れると、主題も表示されます', 5000);
+    setToken(r.access_token, r.expires_in, true);
+    toast('ログインしました', 1200);
+  } catch (err) {
+    tokenWaiters.splice(0).forEach((w) => w.reject(err));
+    toast(String(err.message || err), 6000);
+  }
+}
+function setToken(token, expiresIn, fromLogin = false) {
+  S.token = token; S.tokenExp = Date.now() + (Number(expiresIn) || 3600) * 1000;
+  LS.set('token', { t: S.token, e: S.tokenExp });
+  scheduleRefresh();
+  const wasExpired = S.authExpired;
+  S.authExpired = false; $('#authBanner').classList.remove('show');
+  tokenWaiters.splice(0).forEach((w) => w.resolve(S.token));
+  if (fromLogin || wasExpired) { loadYTApi(); render(); refreshAll(); }
+}
+function refreshToken() {
+  if (!S.session) return Promise.resolve(null);
+  if (refreshing) return refreshing;
+  refreshing = (async () => {
+    try {
+      const r = await authPost({ action: 'refresh', session: S.session });
+      if (r.error === 'invalid_grant' || r.error === 'invalid_session' || r.error === 'no_session') {
+        S.session = null; LS.del('session'); setAuthExpired(); return null;
+      }
+      if (r.error) throw new Error(r.error);
+      setToken(r.access_token, r.expires_in);
+      return S.token;
+    } catch (err) { console.warn('トークン更新に失敗', err); return null; }
+    finally { refreshing = null; }
+  })();
+  return refreshing;
+}
+function scheduleRefresh() {
+  clearTimeout(refreshTimer);
+  if (!S.session) return;
+  refreshTimer = setTimeout(refreshToken, Math.max(5000, S.tokenExp - Date.now() - 5 * 60 * 1000));
+}
+const tokenValid = () => S.token && S.tokenExp - Date.now() > 60 * 1000;
+const isLoggedIn = () => tokenValid() || !!S.session;
+async function ensureToken() { if (tokenValid()) return S.token; if (S.session) return refreshToken(); return null; }
+function restoreToken() {
+  S.session = LS.get('session', null);
+  const saved = LS.get('token', null);
+  if (saved && saved.e - Date.now() > 60 * 1000) { S.token = saved.t; S.tokenExp = saved.e; scheduleRefresh(); }
+}
+function setAuthExpired() {
+  if (S.authExpired) return;
+  S.authExpired = true; $('#authBanner').classList.add('show');
+}
+async function gfetch(url, opts = {}, retried = false) {
+  const tok = await ensureToken();
+  if (!tok) { setAuthExpired(); throw new Error('auth'); }
+  const res = await fetch(url, { ...opts, headers: { Authorization: 'Bearer ' + tok, ...(opts.headers || {}) } });
+  if (res.status === 401) {
+    if (!retried && S.session) { S.tokenExp = 0; return gfetch(url, opts, true); }
+    setAuthExpired(); throw new Error('auth');
+  }
+  if (!res.ok) { const txt = await res.text().catch(() => ''); const e = new Error(res.status + ' ' + txt.slice(0, 200)); e.status = res.status; throw e; }
+  return res;
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  if (S.session && !tokenValid()) refreshToken();
+  if (isLoggedIn() && Date.now() - S.lastFetch > 5 * 60 * 1000) refreshAll();
+});
+
+// 同時実行数を絞って順に処理する
+async function pool(items, n, fn) {
+  let i = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => {
+    while (i < items.length) { const it = items[i++]; try { await fn(it); } catch (e) { if (e.message === 'auth') throw e; console.warn(e); } }
+  }));
+}
+
+/* =========================================================
+   Gmail：配信URLのメールを読んで一覧を作る
+   ========================================================= */
+function b64url(s) {
+  const bin = atob(s.replace(/-/g, '+').replace(/_/g, '/'));
+  const u8 = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  return new TextDecoder('utf-8').decode(u8);
+}
+function bodyText(payload) {
+  let plain = '', html = '';
+  (function walk(p) {
+    if (!p) return;
+    if (p.mimeType === 'text/plain' && p.body?.data && !plain) plain = b64url(p.body.data);
+    else if (p.mimeType === 'text/html' && p.body?.data && !html) html = b64url(p.body.data);
+    (p.parts || []).forEach(walk);
+  })(payload);
+  if (plain) return plain;
+  return html.replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|li|tr)>/gi, '\n').replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+}
+
+const RE_HEAD = /^[\s*]*▼\s*(\d{4})(\d{2})(\d{2})\s*[（(]\s*([^）)]{1,3})\s*[）)]\s*(.*)$/;
+const RE_YT = /https?:\/\/(?:www\.|m\.)?(?:youtube\.com\/(?:live\/|watch\?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{11})/;
+const RE_VIMEO = /https?:\/\/(?:www\.)?vimeo\.com\/[^\s）)]+/;
+const RE_PW = /PW\s*[：:]\s*(\S+)/i;
+
+function typeOf(label) {
+  if (/明け方/.test(label)) return 'dawn';
+  if (/水曜/.test(label)) return 'wed';
+  if (/主日礼拝/.test(label) && !/広告/.test(label)) return 'sun';
+  return null;
+}
+
+// メール本文から「▼日付（曜）種類」＋URL の組を取り出す
+function parseMail(text) {
+  const lines = text.split(/\r?\n/);
+  const out = [];
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(RE_HEAD);
+    if (!m) continue;
+    const label = m[5].replace(/[*＊]/g, '').trim();
+    const type = typeOf(label);
+    const block = [];
+    for (let j = i + 1; j < lines.length; j++) {
+      const l = lines[j].trim();
+      if (RE_HEAD.test(lines[j]) || /^[*\s]*[＜<]/.test(l) || /^={3,}/.test(l) || /^[◎★●]/.test(l)) break;
+      if (l) block.push(l);
+    }
+    if (!type) continue;
+    const e = { ymd: m[1] + m[2] + m[3], dow: m[4], type, label };
+    const body = block.join('\n');
+    const yt = body.match(RE_YT), vm = body.match(RE_VIMEO), pw = body.match(RE_PW);
+    if (yt) { e.kind = 'yt'; e.vid = yt[1]; }
+    else if (vm) { e.kind = 'vimeo'; e.url = vm[0]; if (pw) e.pw = pw[1]; }
+    else if (/forms\.gle|取得フォーム|取得方法|各自取得/.test(body)) continue;   // 「フォーム・メールで各自取得」の案内は対象外
+    else { e.kind = 'none'; e.note = (block.find((l) => !/^https?:/.test(l)) || '').replace(/^※/, ''); }
+    out.push(e);
+  }
+  return out;
+}
+
+function mergeEntry(e, mt) {
+  const key = e.ymd + '-' + e.type;
+  const cur = S.entries[key];
+  if (cur && cur.kind === 'yt' && e.kind !== 'yt') return;          // URLありを優先
+  if (cur && cur.kind === e.kind && (cur.mt || 0) > mt) return;      // 新しいメールの内容を優先
+  S.entries[key] = { ...e, key, mt };
+}
+
+async function fetchMails() {
+  const after = new Date(Date.now() - LOOKBACK_DAYS * 864e5);
+  const q = `${MAIL_QUERY} after:${after.getFullYear()}/${after.getMonth() + 1}/${after.getDate()}`;
+  const ids = [];
+  let pageToken = '';
+  do {
+    const p = new URLSearchParams({ q, maxResults: '200' });
+    if (pageToken) p.set('pageToken', pageToken);
+    const r = await (await gfetch(GMAIL + 'messages?' + p)).json();
+    (r.messages || []).forEach((m) => ids.push(m.id));
+    pageToken = r.nextPageToken;
+  } while (pageToken && ids.length < 1000);
+  const todo = ids.filter((id) => !S.seen.has(id));
+  let done = 0;
+  const got = [];
+  await pool(todo, 5, async (id) => {
+    const msg = await (await gfetch(GMAIL + 'messages/' + id + '?format=full')).json();
+    got.push({ mt: Number(msg.internalDate) || 0, list: parseMail(bodyText(msg.payload)) });
+    S.seen.add(id);
+    done++;
+    if (todo.length > 3) { S.progress = `メールを読み込み中… ${done}/${todo.length}`; renderStatusOnly(); }
+  });
+  got.sort((a, b) => a.mt - b.mt).forEach((g) => g.list.forEach((e) => mergeEntry(e, g.mt)));
+  saveEntries();
+  return todo.length;
+}
+
+// 「フォロー」を取り寄せるメールの件名・宛先を、送信済みメールから自動で拾う
+async function detectFollowMail() {
+  if (S.subject && S.mailTo) return;
+  try {
+    const p = new URLSearchParams({ q: 'in:sent subject:フォロー', maxResults: '5' });
+    const r = await (await gfetch(GMAIL + 'messages?' + p)).json();
+    let h = null;
+    for (const { id } of r.messages || []) {
+      const m = await (await gfetch(GMAIL + 'messages/' + id + '?format=metadata&metadataHeaders=Subject&metadataHeaders=To')).json();
+      const hh = Object.fromEntries((m.payload?.headers || []).map((x) => [x.name.toLowerCase(), x.value]));
+      if (/^\s*フォロー/.test(hh.subject || '')) { h = hh; break; }
+    }
+    if (!h) return;
+    if (!S.subject && h.subject) { S.subject = h.subject.trim(); LS.set('subject', S.subject); }
+    if (!S.mailTo && h.to) { const mm = h.to.match(/[\w.+-]+@[\w.-]+/); if (mm) { S.mailTo = mm[0]; LS.set('mailTo', S.mailTo); } }
+  } catch (e) { if (e.message === 'auth') throw e; }
+}
+
+/* =========================================================
+   ドライブ：御言葉ファイルから「主題」を取る
+   ========================================================= */
+function xmlParas(xml) {
+  const dec = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+  return xml.split(/<\/w:p>/).map((p) => dec((p.match(/<w:t(?:\s[^>]*)?>[^<]*<\/w:t>/g) || []).map((t) => t.replace(/<[^>]+>/g, '')).join('')).trim());
+}
+// .docx（zip）から本文の段落を取り出す（外部ライブラリなし）
+async function docxParas(buf) {
+  const u8 = new Uint8Array(buf), dv = new DataView(buf);
+  let eocd = -1;
+  for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) throw new Error('not zip');
+  const n = dv.getUint16(eocd + 10, true);
+  let p = dv.getUint32(eocd + 16, true);
+  for (let k = 0; k < n; k++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) break;
+    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true);
+    const nl = dv.getUint16(p + 28, true), el = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true);
+    const lho = dv.getUint32(p + 42, true);
+    const name = new TextDecoder().decode(u8.subarray(p + 46, p + 46 + nl));
+    if (name === 'word/document.xml') {
+      const start = lho + 30 + dv.getUint16(lho + 26, true) + dv.getUint16(lho + 28, true);
+      const data = u8.subarray(start, start + csize);
+      let xml;
+      if (method === 0) xml = data;
+      else {
+        if (typeof DecompressionStream === 'undefined') throw new Error('no DecompressionStream');
+        xml = new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+      }
+      return xmlParas(new TextDecoder().decode(xml));
+    }
+    p += 46 + nl + el + cl;
+  }
+  throw new Error('no document.xml');
+}
+function themeFrom(paras) {
+  const i = paras.findIndex((l) => /^[＜<]\s*主題\s*[＞>]/.test(l));
+  if (i < 0) return '';
+  const out = [];
+  for (let j = i + 1; j < paras.length && out.length < 6; j++) {
+    const l = paras[j];
+    if (/^[＜<]/.test(l)) break;
+    if (l) out.push(l);
+  }
+  return out.join('　');
+}
+
+async function fetchTitles() {
+  const need = Object.values(S.entries).filter((e) => (e.type === 'sun' || e.type === 'wed') && !(S.titles[e.key]?.t)
+    && !(S.titles[e.key]?.miss && Date.now() - S.titles[e.key].at < 6 * 3600e3));
+  if (!need.length) return;
+  // 御言葉ファイルの一覧（ファイル名に日付と種類が入っている）
+  const files = [];
+  let pageToken = '';
+  do {
+    const p = new URLSearchParams({ q: "name contains '御言葉' and trashed = false", pageSize: '1000', fields: 'nextPageToken,files(id,name,mimeType)', spaces: 'drive' });
+    if (pageToken) p.set('pageToken', pageToken);
+    let r;
+    try { r = await (await gfetch(DRIVE + 'files?' + p)).json(); }
+    catch (e) { if (e.status === 403) return; throw e; }   // ドライブの権限がない場合は主題なしで続ける
+    files.push(...(r.files || []));
+    pageToken = r.nextPageToken;
+  } while (pageToken);
+  const byKey = {};
+  files.forEach((f) => {
+    const m = f.name.match(/(\d{4})年\s*(\d{1,2})月\s*(\d{1,2})日/);
+    if (!m) return;
+    const type = /主日/.test(f.name) ? 'sun' : /水曜/.test(f.name) ? 'wed' : null;
+    if (!type) return;
+    const key = m[1] + m[2].padStart(2, '0') + m[3].padStart(2, '0') + '-' + type;
+    (byKey[key] = byKey[key] || []).push(f);
+  });
+  await pool(need, 4, async (e) => {
+    let t = '';
+    for (const f of byKey[e.key] || []) {
+      try {
+        if (f.mimeType === 'application/vnd.google-apps.document') {
+          const txt = await (await gfetch(DRIVE + 'files/' + f.id + '/export?mimeType=text/plain')).text();
+          t = themeFrom(txt.split(/\r?\n/).map((l) => l.trim()));
+        } else if (/\.docx$/i.test(f.name) || /wordprocessingml/.test(f.mimeType)) {
+          t = themeFrom(await docxParas(await (await gfetch(DRIVE + 'files/' + f.id + '?alt=media')).arrayBuffer()));
+        }
+      } catch (err) { if (err.message === 'auth') throw err; console.warn('主題の取得に失敗', f.name, err); }
+      if (t) break;
+    }
+    S.titles[e.key] = t ? { t } : { miss: true, at: Date.now() };
+    LS.set('titles', S.titles);
+    renderSoon();
+  });
+}
+
+/* =========================================================
+   プレイリストの同期（ドライブのアプリ専用領域。Drive Player とは別ファイル）
+   ========================================================= */
+function savePlaylists(sync = true) {
+  LS.set('playlists', S.playlists); LS.set('plDeleted', S.plDeleted);
+  if (sync) { clearTimeout(savePlaylists._t); savePlaylists._t = setTimeout(pushPlaylists, 800); }
+}
+async function findPlFile() {
+  const p = new URLSearchParams({ spaces: 'appDataFolder', q: `name='${PL_FILE}'`, fields: 'files(id)' });
+  const r = await (await gfetch(DRIVE + 'files?' + p)).json();
+  S.plFileId = r.files?.[0]?.id || null; LS.set('plFileId', S.plFileId);
+  return S.plFileId;
+}
+function mergePlaylists(remote) {
+  const del = new Map();
+  [...S.plDeleted, ...(remote.deleted || [])].forEach((d) => { if (!del.has(d.id) || del.get(d.id) < d.at) del.set(d.id, d.at); });
+  const map = new Map();
+  [...(remote.playlists || []), ...S.playlists].forEach((pl) => {
+    const cur = map.get(pl.id);
+    if (!cur || (pl.updatedAt || 0) > (cur.updatedAt || 0)) map.set(pl.id, pl);
+  });
+  S.playlists = [...map.values()].filter((pl) => !(del.has(pl.id) && del.get(pl.id) >= (pl.updatedAt || 0)));
+  S.plDeleted = [...del].map(([id, at]) => ({ id, at })).filter((d) => Date.now() - d.at < 90 * 864e5);
+}
+async function pullPlaylists() {
+  try {
+    if (!S.plFileId && !(await findPlFile())) return;
+    let remote;
+    try { remote = await (await gfetch(DRIVE + 'files/' + S.plFileId + '?alt=media')).json(); }
+    catch (e) { if (e.status === 404) { S.plFileId = null; LS.del('plFileId'); return pullPlaylists(); } throw e; }
+    const before = JSON.stringify(S.playlists);
+    mergePlaylists(remote);
+    savePlaylists(false);
+    if (before !== JSON.stringify(S.playlists)) render();
+  } catch (e) { if (e.message !== 'auth') console.warn('プレイリストの読み込みに失敗', e); }
+}
+async function pushPlaylists() {
+  try {
+    if (!S.plFileId) await findPlFile();
+    if (S.plFileId) {   // 他の端末の変更を取り込んでから保存
+      try { mergePlaylists(await (await gfetch(DRIVE + 'files/' + S.plFileId + '?alt=media')).json()); } catch {}
+    }
+    const body = JSON.stringify({ playlists: S.playlists, deleted: S.plDeleted, savedAt: Date.now() });
+    if (S.plFileId) {
+      await gfetch(UPLOAD + 'files/' + S.plFileId + '?uploadType=media', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body });
+    } else {
+      const boundary = 'rh' + uid();
+      const meta = JSON.stringify({ name: PL_FILE, parents: ['appDataFolder'], mimeType: 'application/json' });
+      const multipart = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n--${boundary}\r\nContent-Type: application/json\r\n\r\n${body}\r\n--${boundary}--`;
+      const r = await (await gfetch(UPLOAD + 'files?uploadType=multipart&fields=id', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + boundary }, body: multipart })).json();
+      S.plFileId = r.id; LS.set('plFileId', S.plFileId);
+    }
+    LS.set('playlists', S.playlists); LS.set('plDeleted', S.plDeleted);
+  } catch (e) { if (e.message !== 'auth') console.warn('プレイリストの保存に失敗', e); }
+}
+
+/* =========================================================
+   全体の更新
+   ========================================================= */
+let refreshingAll = null;
+function refreshAll() {
+  if (!isLoggedIn()) return Promise.resolve();
+  if (refreshingAll) return refreshingAll;
+  $('#btnRefresh').classList.add('spinning');
+  S.loading = true; renderStatusOnly();
+  refreshingAll = (async () => {
+    try {
+      const n = await fetchMails();
+      S.lastFetch = Date.now(); LS.set('lastFetch', S.lastFetch);
+      S.progress = ''; render();
+      await Promise.all([fetchTitles(), pullPlaylists(), detectFollowMail()]);
+      if (n === 0 && S.manual) toast('新しい配信情報はありません');
+    } catch (e) {
+      if (e.message !== 'auth') {
+        console.warn(e);
+        if (/has not been used|is disabled/.test(e.message)) toast('Google CloudでGmail APIが有効になっていません', 5000);
+        else if (e.status === 403) toast('Gmailの読み取りが許可されていません。ログアウトしてもう一度ログインし、Gmailにチェックを入れてください', 6000);
+        else toast('読み込みに失敗しました。少し待ってからもう一度お試しください', 3500);
+      }
+    } finally {
+      S.loading = false; S.progress = ''; S.manual = false;
+      $('#btnRefresh').classList.remove('spinning');
+      refreshingAll = null; render();
+    }
+  })();
+  return refreshingAll;
+}
+
+/* =========================================================
+   表示
+   ========================================================= */
+const fmtDate = (e) => `${Number(e.ymd.slice(4, 6))}/${Number(e.ymd.slice(6, 8))}`;
+function sortedEntries() {
+  const list = Object.values(S.entries).filter((e) => S.filter === 'all' || e.type === S.filter);
+  list.sort((a, b) => (a.ymd === b.ymd ? TYPES[a.type].order - TYPES[b.type].order : a.ymd < b.ymd ? -1 : 1));
+  return S.sort === 'desc' ? list.reverse() : list;
+}
+const current = () => S.entries[S.queue[S.qi]] || null;
+
+function rowHTML(e, extra = '') {
+  const t = S.titles[e.key];
+  const cur = current();
+  const playing = cur && cur.key === e.key;
+  const dim = (e.kind === 'yt' && S.unavail[e.vid]) || e.kind === 'none';
+  let theme = '';
+  if (e.type !== 'dawn') {
+    if (t?.t) theme = `<div class="theme">${esc(t.t)}</div>`;
+    else if (!t && e.kind === 'yt') theme = '<div class="theme wait">主題を確認中…</div>';
+  }
+  let note = '';
+  if (e.kind === 'vimeo') note = `<div class="note">Vimeoのまとめページで視聴${e.pw ? '（パスワードはタップでコピー）' : ''}</div>`;
+  else if (e.kind === 'none') note = `<div class="note">${esc(e.note || 'URLの案内がありません')}</div>`;
+  else if (S.unavail[e.vid]) note = '<div class="note">再生できません（公開が終わった可能性があります）</div>';
+  const extraLabel = e.type === 'sun' ? e.label.replace(/主日礼拝|[（(]牧会者説教[）)]/g, '').replace(/^\s*[＋+]\s*/, '').trim() : '';
+  const watched = e.kind === 'yt' && S.watched[e.vid] ? '<span class="watched">視聴済み</span>' : '';
+  const btns = e.kind === 'yt'
+    ? `<button class="rowbtn" data-add="${e.key}" title="プレイリストに追加">${ICON.plus}</button>`
+    : '';
+  return `<div class="row${playing ? ' playing' : ''}${dim ? ' dim' : ''}" data-key="${e.key}">
+    <div class="date${e.type === 'sun' ? ' sun' : ''}"><b>${fmtDate(e)}</b><small>${esc(e.dow)}</small></div>
+    <div class="meta"><div class="kind"><i class="dot ${e.type}"></i>${TYPES[e.type].label}${extraLabel ? '<span style="font-weight:400;color:var(--sub);font-size:12.5px">＋' + esc(extraLabel) + '</span>' : ''}${watched}</div>${theme}${note}</div>
+    ${extra}${btns}</div>`;
+}
+
+function statusHTML() {
+  if (S.progress) return `<div class="status">${esc(S.progress)}</div>`;
+  const ent = Object.values(S.entries);
+  const latest = ent.reduce((m, e) => (e.ymd > m ? e.ymd : m), '');
+  const req = S.subject && S.mailTo
+    ? `<a href="${followHref()}" id="lnkFollow">フォローを取り寄せる</a>`
+    : '';
+  return `<div class="status">${S.loading ? '更新中…' : latest ? `${Number(latest.slice(4, 6))}/${Number(latest.slice(6, 8))}まで` : ''}${req ? (latest || S.loading ? ' ・ ' : '') + req : ''}</div>`;
+}
+function followHref() { return `mailto:${esc(S.mailTo)}?subject=${encodeURIComponent(S.subject)}`; }
+function renderStatusOnly() { const el = document.querySelector('#main .status'); if (el) el.outerHTML = statusHTML(); }
+
+let renderT = null;
+function renderSoon() { clearTimeout(renderT); renderT = setTimeout(render, 150); }
+
+function render() {
+  document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.view === S.view));
+  const main = $('#main');
+  const keepScroll = main.scrollTop;
+  if (!isLoggedIn()) {
+    main.innerHTML = `<div class="hero"><h1>礼拝フォロー</h1>
+      <p>Gmailに届いた礼拝の配信URLを日付順に並べて、<br>ここでそのまま再生できます。<br>主日と水曜は御言葉の主題も表示します。</p>
+      <button class="pill primary" id="btnLogin">Googleでログイン</button></div>`;
+    $('#btnLogin').onclick = () => login().catch(() => {});
+    renderPlayer(); return;
+  }
+  if (S.view === 'list') {
+    const list = sortedEntries();
+    const chips = `<div class="chips">${[['all', 'すべて'], ['sun', '主日'], ['wed', '水曜'], ['dawn', '明け方']].map(([k, l]) => `<button data-filter="${k}" class="${S.filter === k ? 'on' : ''}">${l}</button>`).join('')}
+      <button class="sort" id="btnSort">${S.sort === 'desc' ? '新しい順 ↓' : '古い順 ↑'}</button></div>`;
+    let rows = '', lastMonth = '';
+    list.forEach((e) => {
+      const mo = e.ymd.slice(0, 6);
+      if (mo !== lastMonth) { rows += `<div class="sep">${e.ymd.slice(0, 4)}年${Number(e.ymd.slice(4, 6))}月</div>`; lastMonth = mo; }
+      rows += rowHTML(e);
+    });
+    if (!list.length) rows = S.loading ? '<div class="empty">メールから配信情報を探しています…</div>'
+      : `<div class="empty">配信情報が見つかりませんでした。<br>「フォロー」のメールを送ると、返信に届いたURLがここに並びます。${S.subject && S.mailTo ? `<br><a class="pill" href="${followHref()}">フォローを取り寄せる</a>` : ''}</div>`;
+    main.innerHTML = chips + statusHTML() + rows;
+  } else if (S.view === 'playlists' && !S.playlistId) {
+    main.innerHTML = `<div class="toolbar"><h2><span>プレイリスト</span></h2><button class="pill primary" id="btnNewPl">＋ 新規作成</button></div>`
+      + (S.playlists.length ? S.playlists.map((pl) => `<div class="row" data-pl="${pl.id}"><div class="meta"><div class="kind">${esc(pl.name)}</div><div class="note">${pl.items.length}件</div></div></div>`).join('')
+        : '<div class="empty">プレイリストはまだありません。<br>一覧の ＋ から追加できます。</div>');
+    $('#btnNewPl').onclick = () => askName('新しいプレイリスト', '', (name) => { createPlaylist(name); render(); });
+  } else {
+    const pl = S.playlists.find((p) => p.id === S.playlistId);
+    if (!pl) { S.playlistId = null; return render(); }
+    const items = pl.items.map((k) => S.entries[k]).filter(Boolean);
+    main.innerHTML = `<div class="toolbar"><button class="rowbtn" id="btnBack">${ICON.back}</button><h2><span>${esc(pl.name)}</span></h2>
+      <button class="rowbtn" id="btnRenamePl" title="名前を変更">${ICON.edit}</button><button class="rowbtn" id="btnDelPl" title="削除">${ICON.trash}</button>
+      ${items.length ? `<button class="pill primary" id="btnPlayPl">▶ 連続再生</button>` : ''}</div>`
+      + (items.length ? items.map((e, i) => rowHTML(e, `<button class="rowbtn" data-up="${i}" title="上へ">${ICON.up}</button><button class="rowbtn" data-down="${i}" title="下へ">${ICON.down}</button><button class="rowbtn" data-rm="${i}" title="外す">${ICON.x}</button>`)).join('')
+        : '<div class="empty">まだ何も入っていません。<br>一覧の ＋ から追加できます。</div>');
+    main.querySelectorAll('[data-add]').forEach((b) => b.remove());
+    $('#btnBack').onclick = () => { S.playlistId = null; render(); };
+    $('#btnRenamePl').onclick = () => askName('名前を変更', pl.name, (name) => { pl.name = name; pl.updatedAt = Date.now(); savePlaylists(); render(); });
+    $('#btnDelPl').onclick = () => { if (!confirm(`「${pl.name}」を削除しますか？`)) return; S.playlists = S.playlists.filter((p) => p !== pl); S.plDeleted.push({ id: pl.id, at: Date.now() }); savePlaylists(); S.playlistId = null; render(); };
+    const bp = $('#btnPlayPl'); if (bp) bp.onclick = () => playList(items, 0);
+  }
+  main.scrollTop = keepScroll;
+  renderPlayer();
+}
+
+function renderPlayer() {
+  const e = current();
+  $('#nowKind').innerHTML = e ? `<i class="dot ${e.type}"></i>${fmtDate(e)}（${esc(e.dow)}）${TYPES[e.type].label}` : '再生していません';
+  $('#nowSub').textContent = e ? (S.titles[e.key]?.t || (S.queue.length > 1 ? `${S.qi + 1} / ${S.queue.length}` : '')) : '一覧の礼拝をタップすると再生します';
+  $('#btnPlay').innerHTML = S.playing ? ICON.pause : ICON.play;
+  $('#btnPlay').disabled = !e;
+  $('#btnPrev').disabled = !e || S.qi <= 0;
+  $('#btnNext').disabled = !e || S.qi >= S.queue.length - 1;
+  const yt = $('#btnYT');
+  if (e) { yt.href = `https://www.youtube.com/watch?v=${e.vid}${ytTime() ? '&t=' + ytTime() + 's' : ''}`; yt.style.display = ''; }
+  else yt.style.display = 'none';
+}
+
+/* ---------- 一覧の操作 ---------- */
+$('#main').addEventListener('click', (ev) => {
+  const t = ev.target;
+  const f = t.closest('[data-filter]');
+  if (f) { S.filter = f.dataset.filter; LS.set('filter', S.filter); render(); return; }
+  if (t.closest('#btnSort')) { S.sort = S.sort === 'desc' ? 'asc' : 'desc'; LS.set('sort', S.sort); render(); return; }
+  const add = t.closest('[data-add]');
+  if (add) { ev.stopPropagation(); openAdd(add.dataset.add); return; }
+  const pl = S.playlists.find((p) => p.id === S.playlistId);
+  const mv = t.closest('[data-up],[data-down],[data-rm]');
+  if (mv && pl) {
+    ev.stopPropagation();
+    const keys = pl.items.filter((k) => S.entries[k]);
+    if (mv.dataset.rm != null) keys.splice(Number(mv.dataset.rm), 1);
+    else {
+      const i = Number(mv.dataset.up ?? mv.dataset.down), j = mv.dataset.up != null ? i - 1 : i + 1;
+      if (j < 0 || j >= keys.length) return;
+      [keys[i], keys[j]] = [keys[j], keys[i]];
+    }
+    pl.items = keys; pl.updatedAt = Date.now(); savePlaylists(); render(); return;
+  }
+  const plRow = t.closest('[data-pl]');
+  if (plRow) { S.playlistId = plRow.dataset.pl; render(); main.scrollTop = 0; return; }
+  const row = t.closest('[data-key]');
+  if (row) {
+    const e = S.entries[row.dataset.key];
+    if (!e) return;
+    if (e.kind === 'vimeo') { openVimeo(e); return; }
+    if (e.kind === 'none') { toast(e.note || 'この回はURLの案内がありません', 3500); return; }
+    const list = pl ? pl.items.map((k) => S.entries[k]).filter(Boolean) : sortedEntries();
+    playList(list, list.indexOf(e));
+  }
+});
+const main = $('#main');
+
+function openVimeo(e) {
+  if (e.pw && navigator.clipboard) navigator.clipboard.writeText(e.pw).then(() => toast(`パスワード「${e.pw}」をコピーしました`, 3500)).catch(() => toast(`パスワード：${e.pw}`, 5000));
+  else if (e.pw) toast(`パスワード：${e.pw}`, 5000);
+  pauseVideo();
+  window.open(e.url, '_blank', 'noopener');
+}
+
+/* =========================================================
+   再生（YouTube 埋め込みプレーヤー）
+   ========================================================= */
+let yt = null, ytReady = false, ytPending = null, posTimer = null, wasPlayingWhenHidden = false, bgHintShown = false;
+
+function loadYTApi() {
+  if (window.YT && window.YT.Player) return;
+  if (document.getElementById('ytapi')) return;
+  const s = document.createElement('script'); s.id = 'ytapi'; s.src = 'https://www.youtube.com/iframe_api';
+  document.head.appendChild(s);
+}
+window.onYouTubeIframeAPIReady = function () {
+  yt = new YT.Player('yt', {
+    width: '100%', height: '100%',
+    playerVars: { playsinline: 1, rel: 0, modestbranding: 1, origin: location.origin },
+    events: {
+      onReady: () => { ytReady = true; if (ytPending) { const p = ytPending; ytPending = null; startVideo(p); } },
+      onStateChange: onYTState,
+      onError: onYTError,
+    },
+  });
+};
+function ytTime() { try { return yt && ytReady ? Math.floor(yt.getCurrentTime() || 0) : 0; } catch { return 0; } }
+
+function playList(list, idx) {
+  const yts = list.filter((e) => e.kind === 'yt');
+  const target = list[idx];
+  S.queue = yts.map((e) => e.key);
+  S.qi = Math.max(0, S.queue.indexOf(target?.key));
+  playCurrent();
+}
+function playCurrent() {
+  const e = current();
+  if (!e) return;
+  $('#videobox').classList.add('show');
+  const start = S.watched[e.vid] ? 0 : Math.max(0, (S.pos[e.vid] || 0) - 3);
+  if (ytReady) startVideo({ vid: e.vid, start });
+  else { ytPending = { vid: e.vid, start }; loadYTApi(); }
+  renderPlayer();
+  document.querySelectorAll('.row.playing').forEach((r) => r.classList.remove('playing'));
+  document.querySelectorAll(`.row[data-key="${e.key}"]`).forEach((r) => r.classList.add('playing'));
+  if (start > 10) toast('前回の続きから再生します', 1800);
+}
+function startVideo({ vid, start }) {
+  try { yt.loadVideoById({ videoId: vid, startSeconds: start || 0 }); } catch (err) { console.warn(err); }
+}
+function pauseVideo() { try { if (yt && ytReady && S.playing) yt.pauseVideo(); } catch {} }
+
+function onYTState(ev) {
+  const st = ev.data;
+  if (st === 1) { S.playing = true; clearInterval(posTimer); posTimer = setInterval(savePos, 5000); }
+  else if (st === 2 || st === 0) { S.playing = false; clearInterval(posTimer); savePos(); }
+  if (st === 0) {
+    const e = current();
+    if (e) { S.watched[e.vid] = true; delete S.pos[e.vid]; LS.set('watched', S.watched); LS.set('pos', S.pos); }
+    if (S.qi < S.queue.length - 1) { S.qi++; playCurrent(); }
+    else render();
+  }
+  renderPlayer();
+}
+function savePos() {
+  const e = current();
+  if (!e || !yt || !ytReady) return;
+  try {
+    const t = yt.getCurrentTime() || 0, d = yt.getDuration() || 0;
+    if (d && t / d > 0.95) { S.watched[e.vid] = true; delete S.pos[e.vid]; LS.set('watched', S.watched); }
+    else if (t > 10) S.pos[e.vid] = Math.floor(t);
+    LS.set('pos', S.pos);
+  } catch {}
+}
+function onYTError() {
+  const e = current();
+  if (!e) return;
+  S.unavail[e.vid] = true; LS.set('unavail', S.unavail);
+  S.playing = false;
+  if (S.qi < S.queue.length - 1) { toast('この回は再生できないため、次へ進みます', 2500); setTimeout(() => { S.qi++; playCurrent(); }, 1200); }
+  else toast('この回は再生できません（公開が終わった可能性があります）', 3500);
+  render();
+}
+
+$('#btnPlay').onclick = () => {
+  if (!yt || !ytReady || !current()) return;
+  if (S.playing) yt.pauseVideo(); else yt.playVideo();
+};
+$('#btnPrev').onclick = () => { if (S.qi > 0) { savePos(); S.qi--; playCurrent(); } };
+$('#btnNext').onclick = () => { if (S.qi < S.queue.length - 1) { savePos(); S.qi++; playCurrent(); } };
+$('#btnYT').addEventListener('click', () => { savePos(); renderPlayer(); pauseVideo(); });
+
+// 画面を閉じて戻ったら止まっていた → その場で理由と代わりの方法を伝える（1回だけ）
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { wasPlayingWhenHidden = S.playing; savePos(); return; }
+  setTimeout(() => {
+    if (wasPlayingWhenHidden && !S.playing && !bgHintShown) {
+      bgHintShown = true;
+      toast('画面を閉じると再生が止まります。閉じて聞くときは右下の ↗ でYouTubeアプリに切り替えてください', 6000);
+    }
+    wasPlayingWhenHidden = false;
+  }, 800);
+});
+
+/* =========================================================
+   プレイリスト
+   ========================================================= */
+function createPlaylist(name, firstKey) {
+  const pl = { id: uid(), name, items: firstKey ? [firstKey] : [], updatedAt: Date.now() };
+  S.playlists.push(pl); savePlaylists();
+  return pl;
+}
+let addKey = null;
+function openAdd(key) {
+  addKey = key;
+  const e = S.entries[key];
+  $('#addTitle').textContent = `${fmtDate(e)} ${TYPES[e.type].label} を追加`;
+  $('#addList').innerHTML = S.playlists.length
+    ? S.playlists.map((pl) => `<div class="pl-option" data-id="${pl.id}"><span style="flex:1">${esc(pl.name)}</span><span class="note">${pl.items.includes(key) ? '追加済み' : pl.items.length + '件'}</span></div>`).join('')
+    : '<div class="note" style="color:var(--sub);font-size:13px">プレイリストはまだありません。</div>';
+  openModal('#mAdd');
+}
+$('#addList').addEventListener('click', (ev) => {
+  const o = ev.target.closest('.pl-option'); if (!o) return;
+  const pl = S.playlists.find((p) => p.id === o.dataset.id);
+  if (!pl) return;
+  if (!pl.items.includes(addKey)) { pl.items.push(addKey); pl.updatedAt = Date.now(); savePlaylists(); }
+  closeModals(); toast(`「${pl.name}」に追加しました`); render();
+});
+$('#btnAddNew').onclick = () => { const k = addKey; closeModals(); askName('新しいプレイリスト', '', (name) => { createPlaylist(name, k); toast(`「${name}」に追加しました`); render(); }); };
+
+let nameCb = null;
+function askName(title, val, cb) { $('#nameTitle').textContent = title; $('#inName').value = val; nameCb = cb; openModal('#mName'); setTimeout(() => $('#inName').focus(), 50); }
+$('#btnNameOk').onclick = () => { const v = $('#inName').value.trim(); if (!v) return; closeModals(); nameCb && nameCb(v); };
+$('#inName').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) $('#btnNameOk').click(); });
+
+/* ---------- タブ・モーダル・設定 ---------- */
+$('#tabs').addEventListener('click', (ev) => {
+  const b = ev.target.closest('button'); if (!b) return;
+  S.view = b.dataset.view; S.playlistId = null; render(); $('#main').scrollTop = 0;
+});
+function openModal(id) { $(id).classList.add('show'); }
+function closeModals() { document.querySelectorAll('.modal').forEach((m) => m.classList.remove('show')); }
+document.querySelectorAll('.modal').forEach((m) => m.addEventListener('click', (e) => { if (e.target === m || e.target.closest('[data-close]')) m.classList.remove('show'); }));
+
+$('#btnSettings').onclick = () => { $('#inSubject').value = S.subject; openModal('#mSettings'); };
+$('#btnSaveSettings').onclick = () => { S.subject = $('#inSubject').value.trim(); LS.set('subject', S.subject); closeModals(); render(); };
+$('#btnReload').onclick = () => {
+  closeModals();
+  S.entries = {}; S.seen = new Set(); S.titles = {}; S.unavail = {};
+  ['entries', 'seen', 'titles', 'unavail'].forEach(LS.del);
+  render(); S.manual = true; refreshAll();
+};
+$('#btnLogout').onclick = async () => {
+  if (!confirm('ログアウトしますか？')) return;
+  closeModals();
+  try { if (S.session) await authPost({ action: 'logout', session: S.session }); } catch {}
+  S.session = null; S.token = null; S.tokenExp = 0; clearTimeout(refreshTimer);
+  ['session', 'token', 'subject', 'mailTo', 'plFileId'].forEach(LS.del);
+  S.subject = ''; S.mailTo = ''; S.plFileId = null;
+  render();
+};
+$('#btnReauth').onclick = () => login().catch(() => {});
+$('#btnRefresh').onclick = () => { S.manual = true; refreshAll(); };
+
+/* ---------- 引っ張って更新 ---------- */
+(function setupPullToRefresh() {
+  const ptr = $('#ptr'), text = $('#ptrText');
+  const TRIGGER = 64;
+  let startY = null, dist = 0;
+  const setH = (h, anim) => { ptr.classList.toggle('anim', !!anim); ptr.style.height = h + 'px'; };
+  main.addEventListener('touchstart', (e) => {
+    if (refreshingAll || main.scrollTop > 0 || document.querySelector('.modal.show') || !isLoggedIn()) { startY = null; return; }
+    startY = e.touches[0].clientY; dist = 0;
+  }, { passive: true });
+  main.addEventListener('touchmove', (e) => {
+    if (startY === null) return;
+    const dy = e.touches[0].clientY - startY;
+    if (dy <= 0 || main.scrollTop > 0) { dist = 0; setH(0); return; }
+    dist = Math.min(96, dy * 0.5); setH(dist);
+    text.textContent = dist >= TRIGGER ? '離すと更新' : '↓ 引っ張って更新';
+  }, { passive: true });
+  const end = async () => {
+    if (startY === null) return;
+    startY = null;
+    if (dist >= TRIGGER) { ptr.classList.add('busy'); text.textContent = '更新中…'; setH(48, true); S.manual = true; await refreshAll(); ptr.classList.remove('busy'); }
+    setH(0, true); dist = 0;
+  };
+  main.addEventListener('touchend', end);
+  main.addEventListener('touchcancel', end);
+})();
+
+/* ---------- 起動 ---------- */
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+restoreToken();
+render();
+if (isLoggedIn()) { loadYTApi(); refreshAll(); }
+</script>
+</body>
+</html>

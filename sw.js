@@ -2,7 +2,7 @@
 // 役割1: /stream/<fileId> へのリクエストに認証ヘッダーを付けて Google Drive から分割取得（Range対応）する
 // 役割2: アプリ本体（HTMLなど）をキャッシュして、電波が弱くても画面だけは開けるようにする
 
-const SHELL_CACHE = 'drive-player-shell-v10';
+const SHELL_CACHE = 'drive-player-shell-v11';
 const SHELL_FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 let TOKEN = null;
@@ -18,7 +18,8 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(keys.filter((k) => k !== SHELL_CACHE).map((k) => caches.delete(k)));
+    // 同じサイトの別アプリ（reihai/）のキャッシュは消さない
+    await Promise.all(keys.filter((k) => k.startsWith('drive-player-') && k !== SHELL_CACHE).map((k) => caches.delete(k)));
     await self.clients.claim();
   })());
 });
@@ -53,6 +54,7 @@ async function notifyAuthExpired() {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.includes('/reihai/')) return;   // 礼拝フォロー（別アプリ）は自分のService Workerに任せる
 
   const m = url.pathname.match(/\/stream\/([^/]+)$/);
   if (m) {
