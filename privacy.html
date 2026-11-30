@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>プライバシーポリシー - Drive Player</title>
+<style>
+  body { margin: 0; background: #0f1115; color: #e9ecf1; font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif; line-height: 1.85; }
+  main { max-width: 760px; margin: 0 auto; padding: 40px 20px 80px; }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  h2 { font-size: 17px; margin: 32px 0 8px; color: #3ddc97; }
+  p, li { font-size: 15px; color: #cfd4dd; }
+  ul { padding-left: 22px; }
+  code { background: #1f232c; padding: 1px 6px; border-radius: 4px; font-size: 13px; }
+  a { color: #7fb8ff; }
+  .muted { color: #8c93a3; font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>プライバシーポリシー</h1>
+  <p class="muted">Drive Player ／ 制定日：2026年11月30日</p>
+
+  <p>Drive Player（以下「本アプリ」）は、利用者自身の Google ドライブに保存された音楽・動画ファイルを、プレイリスト・連続再生・シャッフル再生で楽しむための個人開発の Web アプリです。本ポリシーは、本アプリが Google アカウントのデータをどのように扱うかを説明します。</p>
+
+  <h2>1. 取得するデータと権限</h2>
+  <ul>
+    <li><code>drive.readonly</code>（Google ドライブのファイルの閲覧）：ドライブ内の音声・動画ファイルとフォルダの名前・種類・サイズ・サムネイルの一覧を取得し、ファイルの中身を再生のために読み込みます。ファイルの変更・削除は一切行いません。</li>
+    <li><code>drive.appdata</code>（アプリ専用データ領域）：作成したプレイリストを、利用者のドライブ内にある本アプリ専用の非表示領域に保存します。ほかのファイルには書き込みません。</li>
+  </ul>
+
+  <h2>2. データの利用目的</h2>
+  <p>取得したデータは、利用者本人が本アプリで音楽・動画を一覧表示・再生し、プレイリストを保存するためだけに使います。広告、分析、販売、AI の学習など、それ以外の目的には使いません。</p>
+
+  <h2>3. データの保存場所</h2>
+  <ul>
+    <li>ファイル一覧・再生状態・プレイリストの控えは、利用者の端末のブラウザ内（ローカルストレージ）にのみ保存されます。</li>
+    <li>曲や動画の中身は、利用者のブラウザが Google ドライブから直接読み込みます。本アプリの運営者のサーバーを経由することはありません。</li>
+    <li>ログイン状態を維持するため、Google が発行する「リフレッシュトークン」を、本アプリの運営者が管理する Google Apps Script のスクリプトプロパティに保存します。このトークンはアクセストークンの再発行にのみ使用し、ドライブの中身を運営者が閲覧するためには使いません。</li>
+  </ul>
+
+  <h2>4. 第三者への提供</h2>
+  <p>取得したデータを第三者に提供・販売・共有することはありません（法令に基づく場合を除きます）。</p>
+
+  <h2>5. Google API サービスのユーザーデータに関するポリシーへの準拠</h2>
+  <p>本アプリによる Google API から取得した情報の利用および他アプリへの転送は、<a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener">Google API Services User Data Policy</a>（Limited Use の要件を含む）に準拠します。</p>
+
+  <h2>6. データの削除・アクセスの取り消し</h2>
+  <ul>
+    <li>本アプリの設定画面の「ログアウト」を押すと、保存されたリフレッシュトークンを無効化・削除します。</li>
+    <li><a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener">Google アカウントの「サードパーティ製のアプリとサービス」</a>から、いつでも本アプリのアクセスを取り消せます。</li>
+    <li>端末内のデータは、ブラウザのサイトデータを削除することで消去できます。</li>
+  </ul>
+
+  <h2>7. お問い合わせ</h2>
+  <p>本ポリシーに関するお問い合わせは、<a href="https://github.com/Sadasadao/drive-player/issues" target="_blank" rel="noopener">GitHub の Issues</a> までお願いします。</p>
+
+  <h2>8. 改定</h2>
+  <p>本ポリシーを改定する場合は、このページで告知します。</p>
+
+  <p class="muted" style="margin-top:40px"><a href="./">Drive Player に戻る</a></p>
+</main>
+</body>
+</html>
