@@ -2,7 +2,7 @@
 // 役割1: /stream/<fileId> へのリクエストに認証ヘッダーを付けて Google Drive から分割取得（Range対応）する
 // 役割2: アプリ本体（HTMLなど）をキャッシュして、電波が弱くても画面だけは開けるようにする
 
-const SHELL_CACHE = 'drive-player-shell-v4';
+const SHELL_CACHE = 'drive-player-shell-v5';
 const SHELL_FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 let TOKEN = null;
