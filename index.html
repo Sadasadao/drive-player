@@ -1168,6 +1168,10 @@ async function afterLogin() {
   } else if (S.library.length && S.clientId) {
     setAuthExpired('Googleにログインすると再生できます');
   }
+  // 以前の方式（約1時間）でログイン中の端末には、ログイン維持への切り替えを案内
+  if (persistent() && !S.session && tokenValid()) {
+    setAuthExpired('もう一度ログインすると、次からログインし直しが不要になります');
+  }
   if (location.protocol === 'file:') toast('ファイルを直接開くとログインできません。SETUP.md の手順でサーバー経由で開いてください', 6000);
 })();
 </script>
