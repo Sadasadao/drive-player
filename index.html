@@ -192,7 +192,8 @@
 <div class="modal" id="mSettings">
   <div class="sheet">
     <h3>設定</h3>
-    <div class="note">このアプリはあなたのGoogleアカウントで直接Driveに接続します。データが他のサーバーに送られることはありません。</div>
+    <div class="note">このアプリはあなたのGoogleアカウントで直接Driveに接続します。曲やプレイリストのデータが他のサーバーに送られることはありません。</div>
+    <div class="note" id="loginMode" style="margin-top:8px;color:var(--accent)"></div>
     <label for="inClientId">OAuth クライアントID</label>
     <input type="text" id="inClientId" placeholder="xxxxxxxx.apps.googleusercontent.com" autocomplete="off" spellcheck="false">
     <label>このページのオリジン（Google Cloud の「承認済みの JavaScript 生成元」に登録）</label>
@@ -249,6 +250,12 @@
    Drive Player — Google Drive の mp3 / mp4 を聴く・観るプレーヤー
    ========================================================= */
 
+/* ---------- 設定 ---------- */
+// Google Cloud の OAuth クライアントID（公開して問題ない値）。ここに入れておけば各端末での入力は不要
+const DEFAULT_CLIENT_ID = '';
+// ログイン維持サーバー（Google Apps Script のウェブアプリURL）。空なら約1時間ごとに再ログインする方式
+const AUTH_URL = '';
+
 const SCOPES = 'https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.appdata';
 const API = 'https://www.googleapis.com/drive/v3/';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/';
@@ -259,7 +266,8 @@ const LS = {
 };
 
 const S = {
-  clientId: LS.get('clientId', ''),
+  clientId: LS.get('clientId', '') || DEFAULT_CLIENT_ID,
+  session: null,
   token: null, tokenExp: 0,
   library: LS.get('library', []),          // {id,name,mimeType,size,folderId,folderName,thumb,kind}
   playlists: LS.get('playlists', []),      // {id,name,items:[fileId]}
@@ -307,81 +315,170 @@ function displayOf(t) {
 }
 
 /* =========================================================
-   認証（Google Identity Services のトークン方式）
+   認証
+   - AUTH_URL（ログイン維持サーバー）が設定されていれば：初回だけログイン、以後は裏で自動更新
+   - 未設定なら：従来どおり約1時間でログインし直し
    ========================================================= */
 let tokenClient = null;
+let codeClient = null;
 let tokenWaiters = [];
+let refreshing = null;
+let refreshTimer = null;
+const persistent = () => !!AUTH_URL;
 
 window.gisLoaded = function () { initAuth(); };
 
 function initAuth() {
   if (!window.google || !google.accounts || !S.clientId) return;
-  tokenClient = google.accounts.oauth2.initTokenClient({
-    client_id: S.clientId,
-    scope: SCOPES,
-    callback: onToken,
-    error_callback: (err) => {
-      tokenWaiters.splice(0).forEach((w) => w.reject(err));
-      if (err && err.type === 'popup_closed') toast('ログインがキャンセルされました');
-      else if (err && err.type === 'popup_failed_to_open') toast('ポップアップがブロックされました。許可してからもう一度お試しください', 4000);
-    },
-  });
+  const onErr = (err) => {
+    tokenWaiters.splice(0).forEach((w) => w.reject(err));
+    if (err && err.type === 'popup_closed') toast('ログインがキャンセルされました');
+    else if (err && err.type === 'popup_failed_to_open') toast('ポップアップがブロックされました。許可してからもう一度お試しください', 4000);
+  };
+  if (persistent()) {
+    codeClient = google.accounts.oauth2.initCodeClient({
+      client_id: S.clientId, scope: SCOPES, ux_mode: 'popup', prompt: 'consent',
+      callback: onCode, error_callback: onErr,
+    });
+  } else {
+    tokenClient = google.accounts.oauth2.initTokenClient({
+      client_id: S.clientId, scope: SCOPES, callback: onToken, error_callback: onErr,
+    });
+  }
 }
 
+// ログインボタン（ユーザー操作から呼ぶ）
 function login(prompt = '') {
   if (!S.clientId) { openSettings(); return Promise.reject(new Error('no client id')); }
-  if (!tokenClient) initAuth();
-  if (!tokenClient) { toast('Googleのログイン部品を読み込み中です。少し待ってからもう一度'); return Promise.reject(new Error('gis not ready')); }
+  if (!codeClient && !tokenClient) initAuth();
+  if (!codeClient && !tokenClient) { toast('Googleのログイン部品を読み込み中です。少し待ってからもう一度'); return Promise.reject(new Error('gis not ready')); }
   return new Promise((resolve, reject) => {
     tokenWaiters.push({ resolve, reject });
-    tokenClient.requestAccessToken({ prompt });
+    if (codeClient) codeClient.requestCode();
+    else tokenClient.requestAccessToken({ prompt });
   });
 }
 
-async function onToken(resp) {
+async function authPost(body) {
+  // text/plain で送る（Apps Script はこれでCORSの事前確認なしに受け付けられる）
+  const res = await fetch(AUTH_URL, { method: 'POST', body: JSON.stringify(body), redirect: 'follow' });
+  if (!res.ok) throw new Error('auth server ' + res.status);
+  return res.json();
+}
+
+// ログイン維持方式：認可コードをサーバーに渡して、セッションとアクセストークンを受け取る
+async function onCode(resp) {
   if (resp.error) { tokenWaiters.splice(0).forEach((w) => w.reject(resp)); toast('ログインできませんでした: ' + resp.error); return; }
-  if (!google.accounts.oauth2.hasGrantedAllScopes(resp, ...SCOPES.split(' '))) {
-    toast('Driveの読み取り権限にチェックを入れてください', 4000);
+  try {
+    toast('ログイン中…', 8000);
+    const r = await authPost({ action: 'exchange', code: resp.code });
+    if (r.error === 'no_refresh_token') throw new Error('ログイン維持の許可が取れませんでした。Googleアカウントの「サードパーティ製のアプリとサービス」からこのアプリのアクセスを削除して、もう一度ログインしてください');
+    if (r.error) throw new Error(r.error);
+    S.session = r.session; LS.set('session', S.session);
+    if (r.scope && !SCOPES.split(' ').every((s) => r.scope.includes(s))) toast('Driveの読み取り権限にチェックを入れてください', 4000);
+    setToken(r.access_token, r.expires_in, true);
+    toast('ログインしました', 1200);
+  } catch (err) {
+    tokenWaiters.splice(0).forEach((w) => w.reject(err));
+    toast(String(err.message || err), 6000);
   }
-  S.token = resp.access_token;
-  S.tokenExp = Date.now() + (Number(resp.expires_in) || 3600) * 1000;
+}
+
+// 従来方式（ログイン維持サーバーなし）
+function onToken(resp) {
+  if (resp.error) { tokenWaiters.splice(0).forEach((w) => w.reject(resp)); toast('ログインできませんでした: ' + resp.error); return; }
+  if (!google.accounts.oauth2.hasGrantedAllScopes(resp, ...SCOPES.split(' '))) toast('Driveの読み取り権限にチェックを入れてください', 4000);
+  setToken(resp.access_token, resp.expires_in, true);
+}
+
+function setToken(token, expiresIn, fromLogin = false) {
+  S.token = token;
+  S.tokenExp = Date.now() + (Number(expiresIn) || 3600) * 1000;
   LS.set('token', { t: S.token, e: S.tokenExp });
   pushTokenToSW();
+  scheduleRefresh();
   const wasExpired = S.authExpired;
   S.authExpired = false; $('#authBanner').classList.remove('show');
   tokenWaiters.splice(0).forEach((w) => w.resolve(S.token));
   if (wasExpired) resumeAfterReauth();
-  else afterLogin();
+  else if (fromLogin) afterLogin();
+}
+
+// 裏での自動更新（ポップアップなし）。同時に何度呼ばれても1回だけ実行
+function refreshToken() {
+  if (!persistent() || !S.session) return Promise.resolve(null);
+  if (refreshing) return refreshing;
+  refreshing = (async () => {
+    try {
+      const r = await authPost({ action: 'refresh', session: S.session });
+      if (r.error === 'invalid_grant' || r.error === 'invalid_session' || r.error === 'no_session') {
+        S.session = null; LS.del('session'); setAuthExpired(); return null;
+      }
+      if (r.error) throw new Error(r.error);
+      setToken(r.access_token, r.expires_in);
+      return S.token;
+    } catch (err) {
+      console.warn('トークン更新に失敗', err);
+      return null;
+    } finally { refreshing = null; }
+  })();
+  return refreshing;
+}
+
+function scheduleRefresh() {
+  clearTimeout(refreshTimer);
+  if (!persistent() || !S.session) return;
+  const wait = Math.max(5000, S.tokenExp - Date.now() - 5 * 60 * 1000); // 期限の5分前に更新
+  refreshTimer = setTimeout(refreshToken, wait);
+}
+
+// 有効なトークンを用意する（必要なら裏で更新）
+async function ensureToken() {
+  if (tokenValid()) return S.token;
+  if (persistent() && S.session) return refreshToken();
+  return null;
 }
 
 function restoreToken() {
+  S.session = LS.get('session', null);
   const saved = LS.get('token', null);
-  if (saved && saved.e - Date.now() > 60 * 1000) { S.token = saved.t; S.tokenExp = saved.e; return true; }
+  if (saved && saved.e - Date.now() > 60 * 1000) { S.token = saved.t; S.tokenExp = saved.e; scheduleRefresh(); return true; }
   return false;
 }
 
-const tokenValid = () => S.token && S.tokenExp - Date.now() > 30 * 1000;
+const tokenValid = () => S.token && S.tokenExp - Date.now() > 60 * 1000;
+const isLoggedIn = () => tokenValid() || (persistent() && !!S.session);
 
-// ユーザー操作のタイミングで、期限が近ければ先回りして更新（ポップアップが出ることがあります）
+// 従来方式のみ：操作のタイミングで期限が近ければ先回りして更新
 function maybeRefreshToken() {
-  if (S.token && S.tokenExp - Date.now() < 5 * 60 * 1000 && tokenClient) {
-    login('').catch(() => {});
-  }
+  if (persistent()) { if (S.session && S.tokenExp - Date.now() < 5 * 60 * 1000) refreshToken(); return; }
+  if (S.token && S.tokenExp - Date.now() < 5 * 60 * 1000 && tokenClient) login('').catch(() => {});
 }
 
-function setAuthExpired() {
+function setAuthExpired(msg) {
   if (S.authExpired) return;
   S.authExpired = true;
+  $('#authBanner span').textContent = msg || (persistent() ? 'ログインが切れました。もう一度ログインしてください' : 'ログインの有効期限（約1時間）が切れました');
+  $('#btnReauth').textContent = msg ? 'ログイン' : '再接続';
   $('#authBanner').classList.add('show');
 }
 
-async function gfetch(url, opts = {}) {
-  if (!tokenValid()) { setAuthExpired(); throw new Error('auth'); }
-  const res = await fetch(url, { ...opts, headers: { Authorization: 'Bearer ' + S.token, ...(opts.headers || {}) } });
-  if (res.status === 401) { setAuthExpired(); throw new Error('auth'); }
+async function gfetch(url, opts = {}, retried = false) {
+  const tok = await ensureToken();
+  if (!tok) { setAuthExpired(); throw new Error('auth'); }
+  const res = await fetch(url, { ...opts, headers: { Authorization: 'Bearer ' + tok, ...(opts.headers || {}) } });
+  if (res.status === 401) {
+    if (!retried && persistent() && S.session) { S.tokenExp = 0; return gfetch(url, opts, true); }
+    setAuthExpired(); throw new Error('auth');
+  }
   if (!res.ok) { const txt = await res.text().catch(() => ''); throw new Error(res.status + ' ' + txt.slice(0, 200)); }
   return res;
 }
+
+// アプリに戻ってきたとき（スリープ明けなど）に期限を確認
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && persistent() && S.session && !tokenValid()) refreshToken();
+});
 
 /* =========================================================
    Service Worker（認証付きストリーミング再生用）
@@ -394,16 +491,30 @@ async function setupSW() {
     await navigator.serviceWorker.ready;
     swReady = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.addEventListener('controllerchange', () => { swReady = true; pushTokenToSW(); });
-    navigator.serviceWorker.addEventListener('message', (e) => {
-      if (e.data?.type === 'need-token' && e.ports[0]) e.ports[0].postMessage(tokenValid() ? S.token : null);
-      if (e.data?.type === 'auth-expired') setAuthExpired();
+    navigator.serviceWorker.addEventListener('message', async (e) => {
+      if (e.data?.type === 'need-token' && e.ports[0]) {
+        const tok = await ensureToken();
+        e.ports[0].postMessage(tok ? { token: tok, exp: S.tokenExp } : null);
+      }
+      if (e.data?.type === 'auth-expired') {
+        // ログイン維持中なら裏で更新して再開、そうでなければバナー表示
+        const now = Date.now();
+        if (persistent() && S.session && now - (S.lastRecover || 0) > 30000) {
+          S.lastRecover = now; S.recovering = true;
+          const pos = media.currentTime || 0;
+          S.tokenExp = 0;
+          const tok = await refreshToken();
+          if (tok && current() && media.getAttribute('src')) playIndex(S.qIndex, true, pos);
+          setTimeout(() => { S.recovering = false; }, 3000);
+        } else setAuthExpired();
+      }
     });
     pushTokenToSW();
   } catch (err) { console.warn('SW登録失敗', err); }
 }
 function pushTokenToSW() {
   if (!('serviceWorker' in navigator)) return;
-  const msg = { type: 'token', token: S.token };
+  const msg = { type: 'token', token: S.token, exp: S.tokenExp };
   navigator.serviceWorker.controller?.postMessage(msg);
   navigator.serviceWorker.ready.then((r) => r.active?.postMessage(msg)).catch(() => {});
 }
@@ -481,7 +592,7 @@ function savePlaylists() {
   saveTimer = setTimeout(savePlaylistsRemote, 1200);
 }
 async function savePlaylistsRemote() {
-  if (!tokenValid()) return;
+  if (!isLoggedIn()) return;
   const body = JSON.stringify({ version: 1, updated: S.plUpdated, playlists: S.playlists });
   try {
     if (S.plFileId) {
@@ -637,11 +748,13 @@ function toggleVideo() {
   el.addEventListener('ended', () => { if (el === media) next(true); });
   el.addEventListener('error', () => {
     if (el !== media || !el.getAttribute('src')) return;
-    if (S.authExpired) return;   // 再接続後に再開
-    S.errorStreak++;
     const t = current();
-    toast('再生できませんでした: ' + (t ? t.name : ''), 2500);
-    if (S.errorStreak < 3 && S.qIndex < S.queue.length - 1) setTimeout(() => next(true), 1200);
+    setTimeout(() => {
+      if (S.authExpired || S.recovering || current() !== t) return;   // ログイン更新で再開する場合は飛ばさない
+      S.errorStreak++;
+      toast('再生できませんでした: ' + (t ? t.name : ''), 2500);
+      if (S.errorStreak < 3 && S.qIndex < S.queue.length - 1) next(true);
+    }, 1500);
   });
 });
 
@@ -850,7 +963,7 @@ function render(scrollTop = true) {
     main.innerHTML = `<div class="hero"><h1>はじめに設定が必要です</h1><p>GoogleドライブにつなぐためのOAuthクライアントIDを登録してください。<br>手順は同梱の SETUP.md にあります。</p><button class="pill primary" data-act="settings">設定を開く</button></div>`;
     return;
   }
-  if (!tokenValid() && !S.library.length) {
+  if (!isLoggedIn() && !S.library.length) {
     main.innerHTML = `<div class="hero"><h1>Googleドライブの音楽と動画を、<br>プレイリストで連続再生</h1><p>ログインすると、ドライブ内の mp3・m4a・mp4 を自動で集めます。</p><button class="pill primary" data-act="login">Googleでログイン</button></div>`;
     return;
   }
@@ -982,6 +1095,7 @@ document.querySelectorAll('.modal').forEach((m) => m.addEventListener('click', (
 
 function openSettings() {
   $('#inClientId').value = S.clientId;
+  $('#loginMode').textContent = persistent() ? (S.session ? 'ログイン維持：オン（自動で更新されます）' : 'ログイン維持：使用可能（ログインすると有効）') : 'ログイン維持：オフ（約1時間ごとに再ログイン）';
   $('#originText').textContent = location.origin;
   openModal('#mSettings');
 }
@@ -989,15 +1103,17 @@ $('#btnSettings').addEventListener('click', openSettings);
 $('#btnSaveSettings').addEventListener('click', () => {
   const v = $('#inClientId').value.trim();
   if (v && !v.endsWith('.apps.googleusercontent.com')) { toast('クライアントIDの形式が違うようです（…apps.googleusercontent.com で終わります）', 4000); return; }
-  const changed = v !== S.clientId;
-  S.clientId = v; LS.set('clientId', v);
-  if (changed) { tokenClient = null; S.token = null; LS.del('token'); initAuth(); }
+  const newId = v || DEFAULT_CLIENT_ID;
+  const changed = newId !== S.clientId;
+  S.clientId = newId; LS.set('clientId', v === DEFAULT_CLIENT_ID ? '' : v);
+  if (changed) { tokenClient = null; codeClient = null; S.token = null; S.session = null; LS.del('token'); LS.del('session'); initAuth(); }
   closeModals(); render();
 });
-$('#btnRescan').addEventListener('click', () => { closeModals(); if (!tokenValid()) login('').then(scanLibrary).catch(() => {}); else scanLibrary(); });
+$('#btnRescan').addEventListener('click', () => { closeModals(); if (!isLoggedIn()) login('').then(scanLibrary).catch(() => {}); else scanLibrary(); });
 $('#btnLogout').addEventListener('click', () => {
-  if (S.token && window.google?.accounts) google.accounts.oauth2.revoke(S.token, () => {});
-  S.token = null; S.tokenExp = 0; LS.del('token'); pushTokenToSW();
+  if (persistent() && S.session) authPost({ action: 'logout', session: S.session }).catch(() => {});
+  else if (S.token && window.google?.accounts) google.accounts.oauth2.revoke(S.token, () => {});
+  S.token = null; S.tokenExp = 0; S.session = null; LS.del('token'); LS.del('session'); clearTimeout(refreshTimer); pushTokenToSW();
   media.pause(); closeModals(); render(); toast('ログアウトしました');
 });
 
@@ -1042,8 +1158,15 @@ async function afterLogin() {
   if (!current()) $('#nowThumb').innerHTML = ICON.note;
   updateModeButtons(); updatePlayButton();
   await setupSW();
-  if (restoreToken()) { pushTokenToSW(); loadPlaylistsRemote(); }
+  restoreToken();
   render();
+  if (isLoggedIn()) {
+    const tok = await ensureToken();
+    if (tok) { pushTokenToSW(); loadPlaylistsRemote(); }
+    render();
+  } else if (S.library.length && S.clientId) {
+    setAuthExpired('Googleにログインすると再生できます');
+  }
   if (location.protocol === 'file:') toast('ファイルを直接開くとログインできません。SETUP.md の手順でサーバー経由で開いてください', 6000);
 })();
 </script>

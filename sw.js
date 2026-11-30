@@ -2,10 +2,11 @@
 // 役割1: /stream/<fileId> へのリクエストに認証ヘッダーを付けて Google Drive から分割取得（Range対応）する
 // 役割2: アプリ本体（HTMLなど）をキャッシュして、電波が弱くても画面だけは開けるようにする
 
-const SHELL_CACHE = 'drive-player-shell-v3';
+const SHELL_CACHE = 'drive-player-shell-v4';
 const SHELL_FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 let TOKEN = null;
+let EXP = 0;
 
 self.addEventListener('install', (e) => {
   e.waitUntil(
@@ -23,21 +24,22 @@ self.addEventListener('activate', (e) => {
 });
 
 self.addEventListener('message', (e) => {
-  if (e.data && e.data.type === 'token') TOKEN = e.data.token || null;
+  if (e.data && e.data.type === 'token') { TOKEN = e.data.token || null; EXP = e.data.exp || 0; }
 });
 
-// SWが再起動してトークンを忘れたときは、開いている画面に聞きに行く
+// トークンが無い・期限が近いときは、開いている画面に頼む（画面側が裏で更新して返してくれる）
 async function getToken() {
-  if (TOKEN) return TOKEN;
+  if (TOKEN && (!EXP || EXP - Date.now() > 60 * 1000)) return TOKEN;
   const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
   for (const c of clients) {
     const t = await new Promise((resolve) => {
       const ch = new MessageChannel();
-      const timer = setTimeout(() => resolve(null), 1500);
+      const timer = setTimeout(() => resolve(null), 10000);
       ch.port1.onmessage = (ev) => { clearTimeout(timer); resolve(ev.data || null); };
       c.postMessage({ type: 'need-token' }, [ch.port2]);
     });
-    if (t) { TOKEN = t; return t; }
+    if (t && t.token) { TOKEN = t.token; EXP = t.exp || 0; return TOKEN; }
+    if (typeof t === 'string') { TOKEN = t; EXP = 0; return t; }
   }
   return null;
 }
