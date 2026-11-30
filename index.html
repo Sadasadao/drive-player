@@ -187,7 +187,7 @@
   <div class="ptr" id="ptr"><span><i class="spin"></i><b id="ptrText" style="font-weight:500">↓ 引っ張って更新</b></span></div>
   <main id="main"></main>
 
-  <div class="videobox" id="videobox"><video id="vid" playsinline preload="metadata"></video>
+  <div class="videobox" id="videobox"><video id="vid" playsinline webkit-playsinline autopictureinpicture preload="metadata"></video>
     <button class="vbtn" id="btnMini" title="小さくする（小窓で再生）"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><rect x="12" y="12" width="7" height="5" rx="1" fill="currentColor"/></svg></button>
     <span class="mini-hint"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></span>
     <button class="fsbtn" id="btnFull" title="全画面で見る（ダブルタップでも可）"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path class="ic-enter" d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/><path class="ic-exit" d="M8 3v3a2 2 0 0 1-2 2H3M21 8h-3a2 2 0 0 1-2-2V3M3 16h3a2 2 0 0 1 2 2v3M16 21v-3a2 2 0 0 1 2-2h3"/></svg></button></div>
@@ -736,7 +736,8 @@ async function playIndex(i, autoplay = true, startAt = 0) {
   maybeRefreshToken();
 
   // 画面を閉じている間は、動画も音声だけで再生する（スマホは裏で動画を再生できないため）
-  const el = t.kind === 'video' && !(needsBgAudio && document.hidden) ? vid : aud;
+  // 動画を表示しているときだけ<video>で再生。動画オフ中・画面を閉じている間は音声だけで再生（裏でも止まらない）
+  const el = t.kind === 'video' && S.videoVisible && !(needsBgAudio && document.hidden) ? vid : aud;
   const other = el === vid ? aud : vid;
   if (el !== vid && isFs()) exitFullscreen();
   other.pause(); other.removeAttribute('src'); other.load();
@@ -818,6 +819,13 @@ function cycleRepeat() {
 
 function toggleVideo() {
   S.videoVisible = !S.videoVisible; LS.set('videoVisible', S.videoVisible);
+  const t = current();
+  if (t && t.kind === 'video') {
+    // 再生中の要素をその場で切り替える（位置と再生状態はそのまま）
+    if (!S.videoVisible && media === vid) swapElement(aud, vid.currentTime || 0, !vid.paused);
+    else if (S.videoVisible && media === aud) swapElement(vid, aud.currentTime || 0, !aud.paused);
+  }
+  toast(S.videoVisible ? '動画を表示します' : '音声だけで再生します（画面を閉じても再生が続きます）', 2500);
   updateVideoBox(); updateModeButtons();
 }
 
@@ -870,9 +878,10 @@ function resumeAfterReauth() {
   if (!S.library.length) scanLibrary();
 }
 
-/* ---------- 画面を閉じても再生を続ける（スマホ） ----------
-   iPhone/Android は画面を閉じると動画の再生を止めるので、裏に回った瞬間に
-   同じファイルを音声だけの再生に切り替え、戻ってきたら映像付きに戻す */
+/* ---------- スマホのバックグラウンド再生 ----------
+   iPhone/Android は画面を閉じると<video>の再生を止め、裏に回ったあとに新しく音を鳴らすことも許さない。
+   そのため「動画オフ」のときは最初から音声だけ（<audio>）で再生して、裏でも止まらないようにする。
+   動画表示中は、iOSのピクチャ・イン・ピクチャ（autopictureinpicture）に任せる */
 const needsBgAudio = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 // 「最後の操作が再生だったか」で判定する（OSの一時停止と画面切り替えの通知の順番に左右されないように）
 let userPausedAt = 0, lastPlayAt = 0;
@@ -892,18 +901,14 @@ function swapElement(to, pos, play) {
 }
 
 document.addEventListener('visibilitychange', () => {
-  if (!needsBgAudio) return;
+  // 戻ってきたとき：
+  //  - 裏で音声だけで次の動画に進んでいたら、映像付きに戻す
+  //  - iOSに勝手に止められた動画は、続きから自動で再開する（自分で止めていた場合はそのまま）
+  if (!needsBgAudio || document.visibilityState !== 'visible') return;
   const t = current();
   if (!t || t.kind !== 'video') return;
-  if (document.visibilityState === 'hidden') {
-    if (media !== vid || vid.ended) return;
-    // ユーザーが自分で止めていた場合はそのまま。OSに止められた場合は再生を続ける
-    const wasPlaying = !vid.paused || lastPlayAt > userPausedAt;
-    if (!wasPlaying) return;
-    swapElement(aud, vid.currentTime || 0, true);
-  } else if (media === aud) {
-    swapElement(vid, aud.currentTime || 0, !aud.paused);
-  }
+  if (media === aud && S.videoVisible) swapElement(vid, aud.currentTime || 0, !aud.paused);
+  else if (media === vid && vid.paused && !vid.ended && lastPlayAt > userPausedAt) vid.play().catch(() => {});
 });
 
 /* ---------- ロック画面・イヤホン操作 ---------- */
@@ -940,7 +945,7 @@ function restoreState() {
   pendingSeek = st.time || 0;
   const t = current();
   if (t) {
-    media = t.kind === 'video' ? vid : aud;
+    media = t.kind === 'video' && S.videoVisible ? vid : aud;
     updateNowPlaying(); updateVideoBox();
     $('#tCur').textContent = fmt(pendingSeek);
   }
